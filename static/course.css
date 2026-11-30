@@ -170,7 +170,7 @@ html[data-course-search-check] .course-find { visibility: hidden; }
 .course-disclosure[open] > summary { margin-bottom: .85rem; }
 .course-disclosure:target { outline: 2px solid var(--accent); outline-offset: 3px; }
 .course-page .course-entry-form { padding-top: .75rem; border-top: 1px solid var(--line); }
-.course-entry-form select, .course-picker input[type="number"] { max-width: 10rem; }
+.course-entry-form select { max-width: 10rem; }
 .course-page .course-member {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -193,7 +193,20 @@ html[data-course-search-check] .course-find { visibility: hidden; }
   border-radius: 7px;
   background: var(--tag-bg);
 }
-.course-picked-work strong { display: block; overflow-wrap: anywhere; }
+.course-picked-work [data-course-selected-title] { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.course-picker[data-course-live] .course-picker-search { grid-template-columns: minmax(0, 1fr); }
+.course-picker[data-course-live] li button,
+.course-picker[data-course-live] [data-course-selected-title] {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: .7rem;
+  align-items: center;
+}
+.course-picker[data-course-live] .book-cover { width: 42px; height: 60px; }
+.course-picker[data-course-live] .book-cover img { width: 100%; height: 100%; object-fit: cover; }
+.course-choice-meta { display: grid; gap: .2rem; min-width: 0; }
+.course-choice-meta small { color: var(--muted); font-weight: normal; }
+.course-picker [data-course-more] { justify-self: start; }
 .course-curate-tabs { margin-block: .85rem 0; }
 .course-draft-summary {
   display: flex;

@@ -96,7 +96,7 @@
     <h2>回复求助</h2>
     {% include 'booklist/course/pick_work.html' %}
     <label>辨认依据 <textarea name="reason" maxlength="200" required></textarea></label>
-    <button class="primary" name="action" value="candidate">提交候选作品</button>
+    <button class="primary" name="action" value="candidate" disabled>提交候选作品</button>
   </form>
   {% elif not current_account and not accepted and not question.hidden %}<a class="reason-link" href="{{ login_url }}">登录后回复</a>{% endif %}
 </section>

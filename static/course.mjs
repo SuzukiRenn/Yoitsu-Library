@@ -1,5 +1,9 @@
 import {createReasonReferenceEditor} from './reason-reference-editor.mjs?v=20261025-keyboard-1';
 
+import {createSearchController} from './catalog-search.mjs?v=20261022-1';
+import {installCandidateKeyboard} from './candidate-keyboard.mjs?v=20261025-1';
+import {appendEditionBadge} from './edition-badge.mjs?v=20261024-editions-1';
+
 const actionBanner = document.querySelector('[data-course-action-banner]');
 if (actionBanner) {
   const url = new URL(window.location.href);
@@ -112,94 +116,98 @@ if (search) {
 
 for (const picker of document.querySelectorAll('[data-course-picker]')) {
   const query = picker.querySelector('[data-course-query]');
-  const trigger = picker.querySelector('[data-course-search]');
+  const form = query.form;
+  const live = picker.hasAttribute('data-course-live');
   const status = picker.querySelector('[data-course-status]');
   const results = picker.querySelector('[data-course-results]');
   const selected = picker.querySelector('[data-course-work]');
   const selection = picker.querySelector('[data-course-selection]');
+  const summary = selection.querySelector('[data-course-selected-title]');
   const searchFields = picker.querySelector('[data-course-picker-search]');
-  const submitChoice = selection && trigger.form.querySelector('button[value="nominate"]');
-  const draftWorks = new Set((picker.dataset.courseDraftWorks || '').trim().split(/\s+/));
-  let previous;
-  const choose = work => {
-    selected.value = String(work.id);
-    results.replaceChildren();
-    if (!selection) {
-      status.textContent = '已选 ' + work.title;
-      trigger.focus();
-      return;
+  const more = picker.querySelector('[data-course-more]');
+  const submit = form.querySelector('button[name="action"]');
+  const draftWorks = new Set((picker.dataset.courseDraftWorks || '').split(/\s+/));
+  let timer, composing = false;
+  const content = work => {
+    if (!live) return [work.author ? work.title + ' · ' + work.author : work.title];
+    const cover = document.createElement('span');
+    cover.className = 'book-cover'; cover.setAttribute('aria-hidden', 'true');
+    const fallback = document.createElement('span');
+    fallback.className = 'cover-rule';
+    if (work.cover_url) {
+      const image = document.createElement('img');
+      image.alt = ''; image.loading = 'lazy'; image.referrerPolicy = 'no-referrer';
+      image.addEventListener('error', () => image.replaceWith(fallback), {once:true});
+      image.src = work.cover_url;
+      cover.append(image);
+    } else cover.append(fallback);
+    const meta = document.createElement('span');
+    meta.className = 'course-choice-meta';
+    const title = document.createElement('strong');
+    title.textContent = work.title;
+    appendEditionBadge(title, work);
+    meta.append(title);
+    if (work.author) {
+      const author = document.createElement('small');
+      author.textContent = work.author; meta.append(author);
     }
-    selection.querySelector('[data-course-selected-title]').textContent =
-      work.author ? work.title + ' · ' + work.author : work.title;
-    status.textContent = '';
-    searchFields.hidden = true;
-    selection.hidden = false;
-    submitChoice.disabled = false;
-    trigger.form.elements.reason.focus();
+    return [cover, meta];
   };
-  const search = async () => {
-    if (!query.value.trim()) {
-      status.textContent = '请输入书名或作者。';
-      return;
-    }
-    previous?.abort();
-    const controller = new AbortController();
-    previous = controller;
-    results.replaceChildren();
-    status.textContent = '正在查找…';
-    try {
-      const response = await fetch('/api/v1/catalog/search/?limit=8&q=' + encodeURIComponent(query.value.trim()), {
-        signal: controller.signal, cache: 'no-store'
-      });
-      if (!response.ok) throw new Error('Search failed');
-      const payload = await response.json();
-      if (controller.signal.aborted) return;
+  const search = createSearchController({
+    fetcher: (url, options) => fetch(url + '&limit=8', {...options, cache:'no-store'}),
+    onStatus(text, pending) {
+      status.textContent = !pending && text.startsWith('已展示') ?
+        (results.childElementCount ? '' : '未找到匹配作品。') : text;
+      if (more) more.disabled = pending;
+    },
+    onResult(payload, {append}) {
+      if (!append) results.replaceChildren();
       for (const work of payload.results) {
         const item = document.createElement('li');
         const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = work.author ? work.title + ' · ' + work.author : work.title;
+        button.type = 'button'; button.append(...content(work));
         if (draftWorks.has(String(work.id))) {
-          button.disabled = true;
-          button.textContent += '（已在草稿）';
-        } else button.addEventListener('click', () => choose(work));
-        item.append(button);
-        results.append(item);
+          button.disabled = true; button.append('（已在草稿）');
+        } else button.addEventListener('click', () => {
+          resetResults();
+          selected.value = String(work.id);
+          summary.replaceChildren(...content(work));
+          searchFields.hidden = true; selection.hidden = false; submit.disabled = false;
+          form.elements.reason.focus();
+        });
+        item.append(button); results.append(item);
       }
-      if (!payload.results.length) status.textContent = '未找到匹配作品。';
-      else if (payload.results.every(work => draftWorks.has(String(work.id)))) status.textContent = '匹配作品已在草稿中。';
-      else status.textContent = '选择要加入的作品。';
-    } catch (error) {
-      if (!controller.signal.aborted) status.textContent = '搜索失败，请重试。';
+      if (more) more.hidden = payload.next_offset == null;
     }
-  };
-  if (selection) {
-    selection.querySelector('[data-course-change-work]').addEventListener('click', () => {
-      selected.value = '';
-      submitChoice.disabled = true;
-      selection.hidden = true;
-      searchFields.hidden = false;
-      query.focus();
-      query.select();
-    });
-    query.addEventListener('input', () => {
-      previous?.abort();
-      results.replaceChildren();
-      status.textContent = '';
-    });
-    trigger.form.addEventListener('submit', event => {
-      if (selected.value) return;
-      event.preventDefault();
-      status.textContent = '请先搜索并选择一部作品。';
-      query.focus();
-    });
+  });
+  function resetResults() {
+    clearTimeout(timer); search.cancel();
+    results.replaceChildren(); status.textContent = '';
+    if (more) more.hidden = true;
   }
-  trigger.addEventListener('click', search);
-  query.addEventListener('keydown', event => {
-    if (event.key === 'Enter' && !event.isComposing) {
-      event.preventDefault();
-      search();
-    }
+  function run() {
+    clearTimeout(timer);
+    if (query.value.trim() && !composing) search.run(query.value);
+  }
+  function changed() {
+    resetResults();
+    if (live && !composing && query.value.trim()) timer = setTimeout(run, 300);
+  }
+  query.addEventListener('input', changed);
+  if (live && query.value.trim() && !selected.value) changed();
+  query.addEventListener('compositionstart', () => { composing = true; resetResults(); });
+  query.addEventListener('compositionend', () => { composing = false; changed(); });
+  installCandidateKeyboard({input:query, list:results, selector:'button', isComposing:()=>composing, onEnter:run});
+  picker.querySelector('[data-course-search]')?.addEventListener('click', run);
+  more?.addEventListener('click', () => search.loadMore());
+  selection.querySelector('[data-course-change-work]').addEventListener('click', () => {
+    selected.value = ''; submit.disabled = true;
+    selection.hidden = true; searchFields.hidden = false;
+    query.focus(); query.select(); if (live) run();
+  });
+  form.addEventListener('submit', event => {
+    if (selected.value) return;
+    event.preventDefault(); status.textContent = '请先选择一部作品。'; query.focus();
   });
 }
 
