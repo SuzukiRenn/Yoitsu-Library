@@ -370,7 +370,7 @@ class CourseTests(TestCase):
         path = self.post(owner, '/curated/', title='只邀请确认的读者').url
         shelf = CuratedShelf.objects.get()
         ambiguous = self.post(owner, path, action='invite', version=1, display_name=self.member.display_name, role='member')
-        self.assertContains(ambiguous, '有多位读者使用这个昵称，请按读者编号邀请。', status_code=409)
+        self.assertContains(ambiguous, '有多位读者使用这个昵称，请用对方已验证的 QQ 邮箱邀请。', status_code=409)
         self.assertFalse(shelf.memberships.exists())
         self.assertEqual(self.post(owner, path, action='invite', version=1, reader_id=self.member.pk, role='member').status_code, 302)
         self.assertEqual(shelf.memberships.get().account_id, self.member.pk)
@@ -396,6 +396,8 @@ class CourseTests(TestCase):
         self.assertNotContains(invited, email)
         self.assertContains(invited, 'name="role"', count=1)
         self.assertContains(invited, 'value="invite"', count=1)
+        self.assertContains(invited, 'name="qq_email" type="email" required', count=1)
+        self.assertNotContains(invited, 'name="reader_id"')
         self.assertNotContains(self.client.get('/curated/'), email)
 
     def test_curated_editions_link_whole_cards_and_use_only_visible_covers(self):

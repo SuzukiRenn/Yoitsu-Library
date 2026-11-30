@@ -141,13 +141,9 @@
     {% endfor %}
     <form method="post" action="/curated/{{ shelf.pk }}/" class="course-invite" autocomplete="off">
       {% include 'booklist/course/version.html' with version=shelf.version %}
-      <label>对方 QQ 邮箱 <input name="qq_email" type="email" maxlength="254" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <label>对方 QQ 邮箱 <input name="qq_email" type="email" required maxlength="254" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
       <label>角色 <select name="role"><option value="member">成员</option><option value="editor">策展者</option></select></label>
       <button name="action" value="invite">邀请或更新</button>
-      <details class="course-disclosure">
-        <summary>按读者编号邀请旧账号</summary>
-        <label>读者编号 <input name="reader_id" inputmode="numeric" pattern="[0-9]+" maxlength="19" autocomplete="off"></label>
-      </details>
     </form>
   </details>
   {% endif %}

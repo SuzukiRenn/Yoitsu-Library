@@ -212,7 +212,6 @@ html[data-course-search-check] .course-find { visibility: hidden; }
 .course-curate-members, .course-edition-diff { margin-top: .85rem; }
 .course-curate-members > :is(form, details) + :is(form, details) { margin-top: .75rem; }
 .course-page .course-invite { grid-template-columns: minmax(0, 1fr) minmax(6.5rem, auto) auto; align-items: end; }
-.course-invite > details { grid-column: 1 / -1; }
 @media (max-width: 600px) {
   .course-page .course-invite { grid-template-columns: minmax(0, 1fr); }
   .course-page .course-create .course-compact { grid-template-columns: minmax(0, 1fr); }

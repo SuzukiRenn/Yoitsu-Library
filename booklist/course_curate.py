@@ -171,7 +171,7 @@ def invited_reader(post, reader):
     if nickname:
         names = list(readers.filter(display_name=accounts.display_name(nickname))[:2])
         if len(names) > 1:
-            conflict('有多位读者使用这个昵称，请按读者编号邀请。')
+            conflict('有多位读者使用这个昵称，请用对方已验证的 QQ 邮箱邀请。')
         return names[0] if names else None
     return readers.filter(pk=integer(reader_id)).first()
 
