@@ -1,5 +1,6 @@
 {% extends 'booklist/course/base.html' %}
 {% block course_title %}{{ shelf.title }}{% endblock %}
+{% block action_banner %}{% if notice %}<p class="course-action-banner" role="status" data-course-action-banner>{{ notice }}</p>{% endif %}{% endblock %}
 {% block course_content %}
 <a class="back-link course-back" href="/curated/">← 返回协作书单</a>
 <header class="course-heading"><h1>{{ shelf.title }}</h1></header>
@@ -41,7 +42,6 @@
 {% if show_draft %}
 <section class="course-section course-curate-draft" aria-labelledby="draft-heading">
   <div class="course-row-heading"><h2 id="draft-heading">协作草稿</h2></div>
-  {% if notice %}<p class="course-curate-notice" role="status">{{ notice }}</p>{% endif %}
   <div class="course-panel course-draft-summary">
     <div>
       <div class="course-draft-totals">

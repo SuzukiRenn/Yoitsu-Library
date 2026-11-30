@@ -1,5 +1,14 @@
 import {createReasonReferenceEditor} from './reason-reference-editor.mjs?v=20261025-keyboard-1';
 
+const actionBanner = document.querySelector('[data-course-action-banner]');
+if (actionBanner) {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('done');
+  window.history.replaceState(window.history.state, '', url);
+  window.setTimeout(() => actionBanner.remove(), 4000);
+  window.addEventListener('pagehide', () => actionBanner.remove(), {once: true});
+}
+
 const helpList = document.querySelector('.course-help-list');
 const helpCards = helpList?.querySelectorAll(':scope > .course-help-card');
 if (helpCards?.length && typeof ResizeObserver === 'function') {

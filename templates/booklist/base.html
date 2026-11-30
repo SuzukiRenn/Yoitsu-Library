@@ -22,7 +22,7 @@
 <script type="module" src="{% static 'activity-notice.mjs' %}?v=20261104-rankings-anchor-1"></script>
 <script type="module" src="{% static 'recent-views.mjs' %}?v=20261127-course-curate-1"></script>
 <link rel="stylesheet" href="{% static 'rankings-nav.css' %}?v=20261104-2">
-<link rel="stylesheet" href="{% static 'course.css' %}?v=20261127-help-replies-1">
+<link rel="stylesheet" href="{% static 'course.css' %}?v=course-action-banner-1">
 <script type="module" src="{% static 'course-tools.mjs' %}?v=20261124-course-tools-1"></script>
 {% block scripts %}{% endblock %}</head>
 <body{% if current_account %} data-reader-id="{{ current_account.id }}"{% endif %}><a class="skip-link" href="#main">跳到内容</a>
@@ -39,6 +39,7 @@
 </div>
 <button type="button" class="back-to-top" data-back-to-top aria-label="回到顶部" title="回到顶部" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14M12 20V9m-5 5 5-5 5 5"/></svg></button>
 </div>
+{% block action_banner %}{% endblock %}
 <p id="action-status" class="action-status" role="status"></p>
 {% include 'booklist/legal_footer.html' %}
 {% block feedback_footer %}<footer class="feedback-footer"><a href="/feedback/{% if feedback_source %}?from={{ feedback_source|urlencode }}{% endif %}">问题反馈</a></footer>{% endblock %}

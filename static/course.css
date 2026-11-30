@@ -204,7 +204,31 @@ html[data-course-search-check] .course-find { visibility: hidden; }
 }
 .course-draft-totals { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
 .course-draft-summary .section-note:not(:empty) { margin-top: .3rem; }
-.course-curate-draft .course-curate-notice { margin-bottom: .75rem; }
+.course-action-banner {
+  position: fixed;
+  z-index: 60;
+  top: calc(env(safe-area-inset-top, 0px) + .85rem);
+  inset-inline: 0;
+  width: max-content;
+  max-width: calc(100% - 2rem);
+  margin: 0 auto;
+  box-sizing: border-box;
+  padding: .55rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--solid);
+  color: var(--on-solid);
+  box-shadow: 0 3px 12px #0002;
+  text-align: center;
+  pointer-events: none;
+  animation: course-banner-dismiss .2s ease-in 3.8s forwards;
+}
+@keyframes course-banner-dismiss {
+  to { opacity: 0; visibility: hidden; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .course-action-banner { animation-timing-function: step-end; }
+}
 .course-add-work { margin-bottom: .85rem; }
 .course-draft-item { scroll-margin-top: 1rem; }
 .course-draft-item > details > summary { width: fit-content; }
