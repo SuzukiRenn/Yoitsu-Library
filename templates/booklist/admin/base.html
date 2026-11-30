@@ -1,14 +1,38 @@
-{% load static %}<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>管理 · ヨイツ図書館 || Yoitsu Library</title><link rel="icon" type="image/png" href="{% static 'logo.png' %}?v=20261022-charcoal-1"><link rel="stylesheet" href="{% static 'admin.css' %}?v=20261022-charcoal-1"><link rel="stylesheet" href="{% static 'motion.css' %}?v=20261022-charcoal-1"><script type="module" src="{% static 'admin.mjs' %}?v=20261024-identity-sync"></script></head><body>
-<header class="admin-header">
-<div class="admin-header-main"><strong class="admin-brand">书单管理</strong><div class="admin-utilities"><a href="/">查看前台</a><form method="post" data-api="/api/v1/admin/logout/" data-success="/manage/login/"><button>退出</button><p role="status"></p></form></div></div>
-<nav aria-label="管理导航">
-<a href="/manage/readers/"{% if admin_navigation_section == 'readers' %} aria-current="page"{% endif %}>读者账户</a>
-<a href="/manage/"{% if admin_navigation_section == 'works' %} aria-current="page"{% endif %}>作品库</a>
-<a href="/manage/?section=public"{% if admin_navigation_section == 'public' %} aria-current="page"{% endif %}>公共书架</a>
-<a href="/manage/?section=activities"{% if admin_navigation_section == 'activities' %} aria-current="page"{% endif %}>主题推荐</a>
-<a href="/manage/?section=pending"{% if admin_navigation_section == 'pending' %} aria-current="page"{% endif %}>待核查</a>
-<a href="/manage/?section=source_reviews"{% if admin_navigation_section == 'source_reviews' %} aria-current="page"{% endif %}>来源待核对</a>
-<a href="/manage/?section=feedback"{% if admin_navigation_section == 'feedback' %} aria-current="page"{% endif %}>问题反馈</a>
-<a href="/manage/?section=merges"{% if admin_navigation_section == 'merges' %} aria-current="page"{% endif %}>合并记录</a>
-<a href="/manage/?section=audit"{% if admin_navigation_section == 'audit' %} aria-current="page"{% endif %}>审计</a>
-</nav></header><main>{% block content %}{% endblock %}</main>{% include 'booklist/legal_footer.html' %}</body></html>
+{% load static %}<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>书单管理 · ヨイツ図書館 || Yoitsu Library</title>
+  <link rel="icon" type="image/png" href="{% static 'logo.png' %}">
+  <link rel="stylesheet" href="{% static 'admin.css' %}?v=20261130-admin-layout">
+  <link rel="stylesheet" href="{% static 'motion.css' %}?v=20261022-charcoal-1">
+  <script type="module" src="{% static 'admin.mjs' %}?v=20261024-identity-sync"></script>
+</head>
+<body>
+<header class="admin-header"><div class="admin-header-main">
+  <div class="admin-identity"><img src="{% static 'logo.png' %}" alt="" width="36" height="36"><strong class="admin-brand">书单管理</strong></div>
+  <div class="admin-utilities"><a href="/">查看前台</a><form method="post" data-api="/api/v1/admin/logout/" data-success="/manage/login/"><button>退出</button><p role="status"></p></form></div>
+</div></header>
+<div class="admin-layout">
+  <nav class="admin-navigation" aria-label="管理导航">
+    <div class="nav-group"><span>书目管理</span>
+      <a href="/manage/"{% if admin_navigation_section == 'works' %} aria-current="page"{% endif %}>作品库</a>
+      <a href="/manage/?section=public"{% if admin_navigation_section == 'public' %} aria-current="page"{% endif %}>公共书架</a>
+      <a href="/manage/?section=activities"{% if admin_navigation_section == 'activities' %} aria-current="page"{% endif %}>主题推荐</a>
+    </div>
+    <div class="nav-group"><span>核查与反馈</span>
+      <a href="/manage/?section=pending"{% if admin_navigation_section == 'pending' %} aria-current="page"{% endif %}>待核查</a>
+      <a href="/manage/?section=source_reviews"{% if admin_navigation_section == 'source_reviews' %} aria-current="page"{% endif %}>来源待核对</a>
+      <a href="/manage/?section=feedback"{% if admin_navigation_section == 'feedback' %} aria-current="page"{% endif %}>问题反馈</a>
+    </div>
+    <div class="nav-group"><span>账户与记录</span>
+      <a href="/manage/readers/"{% if admin_navigation_section == 'readers' %} aria-current="page"{% endif %}>读者账户</a>
+      <a href="/manage/?section=merges"{% if admin_navigation_section == 'merges' %} aria-current="page"{% endif %}>合并记录</a>
+      <a href="/manage/?section=audit"{% if admin_navigation_section == 'audit' %} aria-current="page"{% endif %}>审计</a>
+    </div>
+  </nav>
+  <main id="admin-content" class="admin-content">{% block content %}{% endblock %}</main>
+</div>
+{% include 'booklist/legal_footer.html' %}
+</body></html>
