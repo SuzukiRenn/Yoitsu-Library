@@ -139,11 +139,19 @@
       <span>{{ member.account.display_name }} · {{ member.get_role_display }}</span><button name="action" value="remove_member">移除成员</button>
     </form>
     {% endfor %}
+    {% for invite in sent_invitations %}
+    <form method="post" action="/curated/{{ shelf.pk }}/" class="course-member">
+      {% include 'booklist/course/version.html' with version=shelf.version %}
+      <input type="hidden" name="invitation" value="{{ invite.pk }}">
+      <span>{{ invite.recipient.display_name }} · {{ invite.get_role_display }} · 等待接受</span>
+      <button name="action" value="cancel_invite">撤回邀请</button>
+    </form>
+    {% endfor %}
     <form method="post" action="/curated/{{ shelf.pk }}/" class="course-invite" autocomplete="off">
       {% include 'booklist/course/version.html' with version=shelf.version %}
       <label>对方 QQ 邮箱 <input name="qq_email" type="email" required maxlength="254" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
       <label>角色 <select name="role"><option value="member">成员</option><option value="editor">策展者</option></select></label>
-      <button name="action" value="invite">邀请或更新</button>
+      <button name="action" value="invite">发送邀请</button>
     </form>
   </details>
   {% endif %}

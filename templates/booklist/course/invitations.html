@@ -1,0 +1,17 @@
+{% if collaboration_invitations %}
+<section class="course-section" aria-labelledby="invitation-title">
+  <h2 id="invitation-title">待处理邀请</h2>
+  <ul class="notification-list">
+    {% for invite in collaboration_invitations %}
+    <li class="notification">
+      <p><strong>{{ invite.shelf.owner.display_name }}</strong> 邀请你以{{ invite.get_role_display }}身份协作《{{ invite.shelf.title }}》。</p>
+      <form method="post" action="/curated/" class="notification-actions">{% csrf_token %}
+        <input type="hidden" name="invitation" value="{{ invite.pk }}">
+        <button class="primary notification-action" name="action" value="accept_invite">接受邀请</button>
+        <button class="notification-action" name="action" value="decline_invite">拒绝</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}

@@ -27,13 +27,25 @@ class CuratedShelf(Timestamped):
     hidden = models.BooleanField(default=False)
 
 
+CURATOR_ROLES = [('member', '成员'), ('editor', '策展者')]
+
+
 class Curator(models.Model):
     shelf = models.ForeignKey(CuratedShelf, related_name='memberships', on_delete=models.CASCADE)
     account = models.ForeignKey(Account, on_delete=PROTECT)
-    role = models.CharField(max_length=10, choices=[('member', '成员'), ('editor', '策展者')])
+    role = models.CharField(max_length=10, choices=CURATOR_ROLES)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=('shelf', 'account'), name='course_curator_unique')]
+
+
+class CuratorInvitation(models.Model):
+    shelf = models.ForeignKey(CuratedShelf, related_name='invitations', on_delete=models.CASCADE)
+    recipient = models.ForeignKey(Account, on_delete=PROTECT)
+    role = models.CharField(max_length=10, choices=CURATOR_ROLES)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('shelf', 'recipient'), name='course_invitation_unique')]
 
 
 class Nomination(Timestamped):

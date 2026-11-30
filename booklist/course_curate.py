@@ -8,7 +8,7 @@ from django.db.models import Prefetch, Q
 from . import accounts, catalog, qq_login, services
 from .catalog_views import page
 from .course_common import bump, clean, conflict, course_page, deny, integer, require_reader, require_version, visible_work
-from .course_models import CuratedShelf, Curator, CuratedEdition, Nomination
+from .course_models import CuratedShelf, Curator, CuratorInvitation, CuratedEdition, Nomination
 from .models import Account
 
 NOTICES = {
@@ -19,7 +19,9 @@ NOTICES = {
     'updated': '草稿已更新。',
     'removed': '作品已从草稿移除。',
     'published': '新版本已发布。',
-    'invited': '协作者已添加或更新。',
+    'invited': '邀请已发送，等待对方确认。',
+    'joined': '已接受邀请。',
+    'cancelled': '邀请已撤回。',
     'member_removed': '协作者已移除。',
 }
 
@@ -52,6 +54,16 @@ def public_shelf_cards(shelves):
 def index(request):
     if request.method == 'POST':
         owner = require_reader(request)
+        if request.POST.get('action') in ('accept_invite', 'decline_invite'):
+            invitation = get_object_or_404(CuratorInvitation.objects.select_related('shelf'),
+                pk=integer(request.POST.get('invitation', '')), recipient=owner, shelf__hidden=False)
+            shelf = invitation.shelf
+            accepted = request.POST['action'] == 'accept_invite'
+            if accepted:
+                shelf.memberships.update_or_create(account=owner, defaults={'role': invitation.role})
+            invitation.delete()
+            bump(shelf)
+            return redirect(shelf_url(shelf) + '?done=joined' if accepted else '/curated/')
         title = clean(request.POST.get('title', ''), 100)
         if CuratedShelf.objects.filter(owner=owner).count() >= 20:
             conflict('每位读者最多创建 20 份策展。')
@@ -157,6 +169,7 @@ def detail(request, shelf_id):
         'editions': editions[:30] if edition else [], 'snapshot': snapshot, 'changes': changes,
         'notice': NOTICES.get(notice), 'offer_another': notice in ('added', 'proposed'),
         'memberships': shelf.memberships.select_related('account').order_by('pk') if show_draft and role == 'owner' else [],
+        'sent_invitations': shelf.invitations.select_related('recipient').order_by('pk') if show_draft and role == 'owner' else [],
         **(draft_context(shelf, latest) if show_draft else {}),
     })
 
@@ -219,18 +232,33 @@ def change(request, shelf, role):
         Nomination.objects.create(shelf=shelf, work=work, author=reader, reason=reason,
                                   position=last + 1 if last is not None else 0, approved=role == 'owner')
         notice = 'added' if role == 'owner' else 'proposed'
-    elif action in ('invite', 'remove_member') and role == 'owner':
+    elif action in ('invite', 'cancel_invite', 'remove_member') and role == 'owner':
         if action == 'invite':
             member = invited_reader(post, reader)
             new_role = post.get('role')
             if member is None or new_role not in ('member', 'editor'):
                 raise ValidationError('未能添加协作者，请核对邀请信息。')
-            if shelf.memberships.count() >= 20 and not shelf.memberships.filter(account=member).exists():
-                conflict('最多邀请 20 位成员。')
-            shelf.memberships.update_or_create(account=member, defaults={'role': new_role})
+            current = shelf.memberships.filter(account=member).first()
+            if current and current.role == new_role:
+                conflict('对方已经是该角色。')
+            pending = shelf.invitations.filter(recipient=member).first()
+            if pending and pending.role == new_role:
+                conflict('已发出相同的邀请，等待对方确认。')
+            if not current and not pending:
+                reserved = shelf.invitations.exclude(recipient_id__in=shelf.memberships.values('account_id'))
+                if shelf.memberships.count() + reserved.count() >= 20:
+                    conflict('成员和待接受邀请合计最多 20 位。')
+            if pending:
+                pending.delete()  # An earlier response must not accept a changed role.
+            shelf.invitations.create(recipient=member, role=new_role)
             notice = 'invited'
+        elif action == 'cancel_invite':
+            get_object_or_404(shelf.invitations, pk=integer(post.get('invitation', ''))).delete()
+            notice = 'cancelled'
         else:
-            get_object_or_404(shelf.memberships, pk=integer(post.get('member', ''))).delete()
+            membership = get_object_or_404(shelf.memberships, pk=integer(post.get('member', '')))
+            shelf.invitations.filter(recipient_id=membership.account_id).delete()
+            membership.delete()
             notice = 'member_removed'
     elif action in ('review', 'remove', 'edit_item'):
         item = get_object_or_404(shelf.nominations, pk=integer(post.get('item', '')))

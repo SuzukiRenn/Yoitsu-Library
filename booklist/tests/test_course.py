@@ -42,6 +42,9 @@ class CourseTests(TestCase):
         data['csrfmiddlewaretoken'] = client.cookies[settings.CSRF_COOKIE_NAME].value
         return client.post(path, data)
 
+    def answer_invite(self, client, shelf, action='accept_invite'):
+        return self.post(client, '/curated/', action=action, invitation=shelf.invitations.get().pk)
+
     def find(self, client, path='/find-books/', *, follow=True, **data):
         client.get(path)
         data['csrfmiddlewaretoken'] = client.cookies[settings.CSRF_COOKIE_NAME].value
@@ -252,25 +255,26 @@ class CourseTests(TestCase):
         self.assertEqual(self.client.get(path).status_code, 404)
         self.assertNotContains(self.client.get("/curated/"), shelf.title)
         self.assertEqual(self.post(owner, path, action='invite', version=1, reader_id=self.member.pk, role='member').status_code, 302)
+        self.assertEqual(self.answer_invite(member, shelf).status_code, 302)
         self.assertNotContains(owner.get(path), self.member.username)
-        self.assertEqual(self.post(member, path, action='nominate', version=2, work=self.work.pk, reason='第一版理由').status_code, 302)
+        self.assertEqual(self.post(member, path, action='nominate', version=3, work=self.work.pk, reason='第一版理由').status_code, 302)
         item = Nomination.objects.get()
-        self.assertEqual(self.post(member, path, action='publish', version=3).status_code, 403)
-        self.assertEqual(self.post(owner, path, action='review', version=3, item=item.pk, position=1, approved='on').status_code, 302)
-        self.assertEqual(self.post(member, path, action='edit_item', version=3, item=item.pk, position=2, reason='过期理由').status_code, 409)
-        self.assertEqual(self.post(owner, path, action='publish', version=4).status_code, 302)
+        self.assertEqual(self.post(member, path, action='publish', version=4).status_code, 403)
+        self.assertEqual(self.post(owner, path, action='review', version=4, item=item.pk, position=1, approved='on').status_code, 302)
+        self.assertEqual(self.post(member, path, action='edit_item', version=4, item=item.pk, position=2, reason='过期理由').status_code, 409)
+        self.assertEqual(self.post(owner, path, action='publish', version=5).status_code, 302)
         self.assertContains(self.client.get(path), '第一版理由')
         shelf_index = self.client.get('/curated/')
         self.assertContains(shelf_index, self.work.display_title)
         self.assertContains(shelf_index, '1 部可见作品 · 第 1 版')
         self.assertNotContains(shelf_index, '第一版理由')
         self.assertNotContains(self.client.get(path), '协作草稿')
-        self.assertEqual(self.post(member, path, action='edit_item', version=5, item=item.pk, position=2, reason='第二版理由').status_code, 302)
+        self.assertEqual(self.post(member, path, action='edit_item', version=6, item=item.pk, position=2, reason='第二版理由').status_code, 302)
         item.refresh_from_db()
         self.assertFalse(item.approved)
         self.assertNotContains(self.client.get(path), '第二版理由')
-        self.assertEqual(self.post(owner, path, action='review', version=6, item=item.pk, position=2, approved='on').status_code, 302)
-        self.assertEqual(self.post(owner, path, action='publish', version=7).status_code, 302)
+        self.assertEqual(self.post(owner, path, action='review', version=7, item=item.pk, position=2, approved='on').status_code, 302)
+        self.assertEqual(self.post(owner, path, action='publish', version=8).status_code, 302)
         self.assertContains(self.client.get(path), '第二版理由')
         self.assertContains(self.client.get(path+'?edition=1'), '第一版理由')
         self.assertNotContains(self.client.get(path+'?edition=1'), '第二版理由')
@@ -303,7 +307,8 @@ class CourseTests(TestCase):
         email = 'course.member2026@qq.com'
         Account.objects.filter(pk=self.member.pk).update(qq_email=email, email_verified_at=timezone.now())
         invited = action(owner, action='invite', qq_email=email.upper(), role='member')
-        self.assertContains(invited, '协作者已添加或更新。')
+        self.assertContains(invited, '邀请已发送，等待对方确认。')
+        self.assertEqual(self.answer_invite(member, shelf).status_code, 302)
         self.assertNotContains(invited, self.member.username)
         self.assertNotContains(invited, email)
         self.assertContains(member.get('/curated/'), '成员 · 草稿')
@@ -373,6 +378,8 @@ class CourseTests(TestCase):
         self.assertContains(ambiguous, '有多位读者使用这个昵称，请用对方已验证的 QQ 邮箱邀请。', status_code=409)
         self.assertFalse(shelf.memberships.exists())
         self.assertEqual(self.post(owner, path, action='invite', version=1, reader_id=self.member.pk, role='member').status_code, 302)
+        self.assertFalse(shelf.memberships.exists())
+        self.assertEqual(self.answer_invite(self.browser(self.member_token), shelf).status_code, 302)
         self.assertEqual(shelf.memberships.get().account_id, self.member.pk)
 
     def test_curated_invite_uses_only_verified_qq_email(self):
@@ -390,6 +397,8 @@ class CourseTests(TestCase):
         response = self.post(owner, path, action='invite', version=1, qq_email=f' {email.upper()} ', role='member')
         self.assertEqual(response.status_code, 302)
         self.assertNotIn(email, response.url)
+        self.assertFalse(shelf.memberships.exists())
+        self.assertEqual(self.answer_invite(self.browser(self.member_token), shelf).status_code, 302)
         self.assertEqual(shelf.memberships.get().account_id, self.member.pk)
         invited = owner.get(response.url)
         self.assertContains(invited, self.member.display_name)
@@ -399,6 +408,74 @@ class CourseTests(TestCase):
         self.assertContains(invited, 'name="qq_email" type="email" required', count=1)
         self.assertNotContains(invited, 'name="reader_id"')
         self.assertNotContains(self.client.get('/curated/'), email)
+
+    def test_invitation_requires_recipient_consent_and_can_be_declined_or_cancelled(self):
+        owner, reader = self.browser(self.owner_token), self.browser(self.member_token)
+        token, _ = accounts.register('third_curator', '另一位读者', 'CourseDemo!third58')
+        other = self.browser(token)
+        path = self.post(owner, '/curated/', title='未公开的旅行书单').url
+        shelf = CuratedShelf.objects.get()
+        email = 'invitee123@qq.com'
+        Account.objects.filter(pk=self.member.pk).update(qq_email=email, email_verified_at=timezone.now())
+
+        def send(role='member'):
+            shelf.refresh_from_db()
+            return self.post(owner, path, action='invite', version=shelf.version, qq_email=email, role=role)
+
+        self.assertEqual(send().status_code, 302)
+        invitation = shelf.invitations.get()
+        self.assertEqual(send().status_code, 409)
+        self.assertEqual(shelf.invitations.count(), 1)
+        for page in ('/notifications/', '/curated/'):
+            response = reader.get(page)
+            self.assertContains(response, '接受邀请')
+            self.assertContains(response, self.owner.display_name)
+            self.assertContains(response, shelf.title)
+            self.assertNotContains(response, email)
+            self.assertNotContains(other.get(page), shelf.title)
+        self.assertEqual(reader.get(path).status_code, 404)
+        response = reader.post(path, {'action':'nominate', 'version':shelf.version, 'work':self.work.pk,
+            'csrfmiddlewaretoken':reader.cookies[settings.CSRF_COOKIE_NAME].value})
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.answer_invite(other, shelf).status_code, 404)
+        self.assertFalse(shelf.memberships.exists())
+        self.assertEqual(self.answer_invite(reader, shelf, 'decline_invite').status_code, 302)
+        self.assertFalse(shelf.memberships.exists())
+        self.assertNotContains(reader.get('/notifications/'), '接受邀请')
+
+        self.assertEqual(send().status_code, 302)
+        latest = shelf.invitations.get()
+        self.assertNotEqual(latest.pk, invitation.pk)
+        shelf.refresh_from_db()
+        self.assertEqual(self.post(owner, path, action='cancel_invite', version=shelf.version,
+            invitation=latest.pk).status_code, 302)
+        self.assertEqual(self.post(reader, '/curated/', action='accept_invite', invitation=latest.pk).status_code, 404)
+        self.assertFalse(shelf.memberships.exists())
+
+        self.assertEqual(send().status_code, 302)
+        self.assertEqual(self.answer_invite(reader, shelf).status_code, 302)
+        self.assertContains(reader.get(path), '协作草稿')
+        self.assertEqual(shelf.memberships.get().role, 'member')
+        self.assertEqual(send('editor').status_code, 302)
+        self.assertEqual(shelf.memberships.get().role, 'member')
+        self.assertEqual(self.answer_invite(reader, shelf, 'decline_invite').status_code, 302)
+        self.assertEqual(shelf.memberships.get().role, 'member')
+        self.assertEqual(send('editor').status_code, 302)
+        self.assertEqual(self.answer_invite(reader, shelf).status_code, 302)
+        self.assertEqual(shelf.memberships.get().role, 'editor')
+
+    def test_changed_or_hidden_invitation_cannot_be_accepted_from_an_old_form(self):
+        owner, reader = self.browser(self.owner_token), self.browser(self.member_token)
+        path = self.post(owner, '/curated/', title='调整角色').url
+        shelf = CuratedShelf.objects.get()
+        self.assertEqual(self.post(owner, path, action='invite', version=1, reader_id=self.member.pk, role='member').status_code, 302)
+        first = shelf.invitations.get().pk
+        self.assertEqual(self.post(owner, path, action='invite', version=2, reader_id=self.member.pk, role='editor').status_code, 302)
+        self.assertEqual(self.post(reader, '/curated/', action='accept_invite', invitation=first).status_code, 404)
+        CuratedShelf.objects.filter(pk=shelf.pk).update(hidden=True)
+        self.assertNotContains(reader.get('/notifications/'), shelf.title)
+        self.assertEqual(self.answer_invite(reader, shelf).status_code, 404)
+        self.assertFalse(shelf.memberships.exists())
 
     def test_curated_editions_link_whole_cards_and_use_only_visible_covers(self):
         cover = 'https://covers.example.net/curated.jpg'

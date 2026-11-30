@@ -14,6 +14,7 @@
   {% else %}<a class="primary" href="{{ login_url }}">登录后创建书单</a>{% endif %}
 </header>
 {% if current_account %}
+{% include "booklist/course/invitations.html" %}
 <section class="course-section" aria-labelledby="my-curated-title">
   <h2 id="my-curated-title">我的书单</h2>
   <ul class="course-list course-shelf-grid">
