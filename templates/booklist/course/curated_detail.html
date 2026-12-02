@@ -23,7 +23,7 @@
   <ol class="course-list course-curated-snapshot">
     {% for row in snapshot %}
     {% if row.visible %}
-    <li class="course-edition-work">
+    <li class="course-edition-work favorite-host"><shelf-star data-target="w:{{ row.work_id }}"></shelf-star>
       <a class="course-cover-row course-edition-link" aria-labelledby="edition-work-{{ row.work_id }}" href="/works/{{ row.work_id }}/?from=/curated/{{ shelf.pk }}/%3Fedition%3D{{ edition.number }}">
         <div class="book-cover" aria-hidden="true">{% include 'booklist/cover_image.html' with work=row %}</div>
         <div class="course-cover-row-body">

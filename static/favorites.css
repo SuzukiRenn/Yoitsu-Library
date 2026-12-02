@@ -1,0 +1,18 @@
+.favorite-host, .dialog-book:has(shelf-star) { position: relative; }
+.favorite-host > shelf-star, .dialog-book > shelf-star {
+  position:absolute; inset-block-start:.7rem; inset-inline-end:.7rem; z-index:3;
+}
+.favorite-host > .course-result-link, .favorite-host > .course-edition-link,
+.favorite-host > .public-book, .detail-heading.favorite-host, .dialog-book:has(shelf-star) {
+  padding-inline-end:3.25rem;
+}
+shelf-star { display:inline-flex; }
+shelf-star .favorite-toggle {
+  display:grid; place-items:center; padding:0; width:2.5rem; height:2.5rem;
+  font:1.65rem/1 system-ui,sans-serif; border:1px solid var(--line, #d8dece);
+  border-radius:.55rem; background:var(--surface, #fffef9); color:var(--ink, #222); cursor:pointer;
+}
+shelf-star .favorite-toggle:hover, shelf-star .favorite-toggle[aria-pressed="true"] { background:var(--wash-hover, #e9eddf); }
+shelf-star .favorite-toggle:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.favorite-notice:not(:empty) { position:absolute; inset-inline-end:0; top:100%; min-width:9em; padding:.4em; background:var(--surface,#fffef9); border:1px solid currentColor; font-size:.85rem; z-index:4; }
+.private-shelf { padding-block:1.5rem; }

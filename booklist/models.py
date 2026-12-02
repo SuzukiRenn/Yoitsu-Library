@@ -548,4 +548,4 @@ class Feedback(Timestamped):
         ]
 
 # Register course models with the existing Django app.
-from .course_models import (ReadingRoute, CuratedShelf, Curator, Nomination, CuratedEdition, BookQuestion, BookClue, BookCandidate, BookCandidateLike)  # noqa: E402,F401
+from .course_models import (Favorite, ReadingRoute, CuratedShelf, Curator, Nomination, CuratedEdition, BookQuestion, BookClue, BookCandidate, BookCandidateLike)  # noqa: E402,F401

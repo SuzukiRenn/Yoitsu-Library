@@ -30,7 +30,8 @@
   <h2{% if status %} class="sr-only"{% endif %}>查找结果</h2>
   <ul class="course-list">
     {% for item in results %}
-    <li class="course-book-result" data-course-result="{{ item.id }}">
+    <li class="course-book-result favorite-host" data-course-result="{{ item.id }}">
+      <shelf-star data-target="w:{{ item.id }}"></shelf-star>
       <a class="course-result-link" href="/works/{{ item.id }}/?from={{ search_url|urlencode }}" aria-labelledby="find-result-{{ item.id }}">
       <div class="book-cover" aria-hidden="true">{% include "booklist/cover_image.html" with work=item %}</div>
       <div class="course-book-result-body">

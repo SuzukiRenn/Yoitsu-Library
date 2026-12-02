@@ -1,0 +1,23 @@
+{% extends 'booklist/base.html' %}
+{% block title %}我的书架 · {% endblock %}
+{% block content %}
+<section class="course-page private-shelf">
+  <header class="course-heading"><h1>我的书架</h1></header>
+  <ul class="course-list">
+    {% for item in entries %}
+    <li class="course-book-result favorite-host">
+      <a class="course-result-link" href="{{ item.url }}">
+        <div class="book-cover">{% include 'booklist/cover_image.html' with work=item %}</div>
+        <div><h3>{{ item.title }}</h3>{% if item.author %}<p class="section-note">{{ item.author }}</p>{% endif %}</div>
+      </a>
+      <shelf-star data-target="{{ item.target }}"></shelf-star>
+    </li>
+    {% empty %}<li class="empty-state">书架还是空的。点作品旁的星标，就能在这里找到它。</li>{% endfor %}
+  </ul>
+  {% if paging.has_other_pages %}<nav class="page-links" aria-label="我的书架分页">
+    {% if paging.has_previous %}<a href="?page={{ paging.previous_page_number }}">上一页</a>{% endif %}
+    <span>{{ paging.number }} / {{ paging.paginator.num_pages }}</span>
+    {% if paging.has_next %}<a href="?page={{ paging.next_page_number }}">下一页</a>{% endif %}
+  </nav>{% endif %}
+</section>
+{% endblock %}

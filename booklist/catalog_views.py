@@ -71,7 +71,7 @@ def work_page(request, data, work_id):
     from .navigation import safe_return
     source=safe_return(request.GET.get('from',''),'')
     source_path = source.split('?',1)[0]
-    if source_path in ('/notifications/','/account/','/rankings/','/find-books/') or source_path.startswith(('/curated/', '/book-help/')):
+    if source_path in ('/notifications/','/account/','/account/shelf/','/rankings/','/find-books/') or source_path.startswith(('/curated/', '/book-help/')):
         return_url=source
     period = activities.get(positive(request.GET['activity'])) if 'activity' in request.GET else None
     if period: activities.advance_due(); period.refresh_from_db()
@@ -79,12 +79,13 @@ def work_page(request, data, work_id):
     work = catalog.work_detail(work_id, include_retired=historical)
     current_work = catalog.visible_works().filter(pk=work_id).first()
     public_recommend_url = ''
-    if current_work is not None and not work['is_public']:
+    from_find = source_path == '/find-books/'
+    if current_work is not None and not work['is_public'] and not from_find:
         public_recommend_url = '/recommend/?' + urlencode({
             'work': work_id, 'from': safe_return(request.get_full_path(), f'/works/{work_id}/'),
         })
     from .course_routes import rows as reading_route_rows
-    route_context = {'show_reading_routes': current_work is not None,
+    route_context = {'from_find': from_find, 'show_reading_routes': current_work is not None,
                      'reading_routes': reading_route_rows(work_id, include_hidden=bool(request.admin), account=request.account) if current_work else [],
                      'public_recommend_url': public_recommend_url}
     can_edit_metadata = user_metadata.editable(current_work, request.anonymous_client) if current_work else False

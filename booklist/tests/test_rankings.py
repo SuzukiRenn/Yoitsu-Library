@@ -124,7 +124,7 @@ class RankingsTests(TestCase):
         page=self.client.get('/rankings/')
         self.assertContains(page,'2005—2027 年作品排名')
         self.assertContains(page,'id="selected-year">2027</span>')
-        self.assertContains(page,'rankings.mjs?v=20261120-1')
+        self.assertContains(page,'rankings.mjs?v=private-shelf-1')
 
     def test_new_bunko_book_does_not_bind_to_same_named_web_edition(self):
         self.seed_refs()

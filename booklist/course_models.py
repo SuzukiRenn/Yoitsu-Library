@@ -104,3 +104,18 @@ class BookCandidateLike(Timestamped):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=('candidate', 'actor'), name='course_candidate_like_unique')]
+
+
+class Favorite(models.Model):
+    account = models.ForeignKey(Account, on_delete=models.CASCADE)
+    work = models.ForeignKey(Work, null=True, on_delete=models.CASCADE)
+    ranking_key = models.CharField(max_length=24, default='', blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=(models.Q(work__isnull=False, ranking_key='') |
+                (models.Q(work__isnull=True) & ~models.Q(ranking_key=''))), name='favorite_one_target'),
+            models.UniqueConstraint(fields=('account', 'work'), name='favorite_account_work'),
+            models.UniqueConstraint(fields=('account', 'ranking_key'), condition=~models.Q(ranking_key=''),
+                                    name='favorite_account_ranking'),
+        ]

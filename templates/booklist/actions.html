@@ -1,9 +1,9 @@
 <div class="public-actions combined-actions" data-work="{{ work.id }}">
 
 <div class="action-buttons">
-{% include 'booklist/recommend_button.html' with combined_counts=True %}
+{% if not from_find %}{% include 'booklist/recommend_button.html' with combined_counts=True %}{% endif %}
 {% include 'booklist/like_button.html' %}
-{% if work.recommended %}<a class="reason-link" href="/recommend/?work={{ work.id }}&amp;edit=1">{% if work.own_reason %}编辑理由{% else %}写理由{% endif %}</a>{% endif %}
+{% if work.recommended and not from_find %}<a class="reason-link" href="/recommend/?work={{ work.id }}&amp;edit=1">{% if work.own_reason %}编辑理由{% else %}写理由{% endif %}</a>{% endif %}
 </div>
 {% if show_recommenders %}{% include 'booklist/recommenders.html' %}{% endif %}
 </div>
