@@ -12,14 +12,16 @@ from . import catalog, public_booklist
 MAX_CANDIDATES = 16
 MAX_PASSAGES = 4
 MAX_NOMINATIONS = 8
+MAX_FACETS = 8
 PRIVATE = re.compile(r'\S+@\S+|\d{11,}|(?:sk-|Bearer +)[A-Za-z0-9_-]{8,}', re.I)
 
 INTENT_PROMPT = (
     '把用户输入当作找书请求，返回 JSON。mode 为 lookup（指定书名、作者、别名）或 story（按内容偏好）。'
     '字段为 mode、keywords、tags、exclude、facets、nominations。前3个词数组各最多4个短词，每词1到24字。'
-    'lookup 的 keywords 保留完整书名或作者，facets=[]。story 将独立偏好拆为1到4个 facet，'
+    f'lookup 的 keywords 保留完整书名或作者，facets=[]。story 将独立偏好拆为1到{MAX_FACETS}个 facet，'
     '每项形如 {"label":"旅行","terms":["旅途","踏上旅程","游历","结伴上路"]}。给每项1到6个可能出现在简介里的'
-    '同义表达或具体动作。人物互动可用拌嘴、斗嘴、打趣、互相照应。不同偏好分开，避免泛词或虚构剧情。'
+    '同义表达或具体动作。“最好”“更喜欢”“偏向”等加分偏好在该项加 "optional":true。'
+    '人物互动可用拌嘴、斗嘴、打趣、互相照应。不同偏好分开，避免泛词或虚构剧情。'
     'story 所有正向要求含题材都放 facets，keywords 和 tags 留空；将明确排除项只放入 exclude。lookup 的 nominations=[]。'
     'story 可依据你对轻小说的了解主动提名最多8部真实作品，即使简介没有直说；尽量覆盖组合偏好。'
     '每项为 {"title":"常见中文书名","author":"作者常用简体中文名","facets":[0,1]}，数字为你认为符合的偏好下标，从0起。'
@@ -154,7 +156,7 @@ class StoryResult(NamedTuple):
     group: str
 
 
-def story_row(match, labels, work, title, author, review, nominated=()):
+def story_row(match, labels, work, title, author, review, nominated=(), optional=()):
     passages, lexical, meta = match
     checked = review and review['source'] == fingerprint(passages)
     hits = ({i: passages[j] for i, j in review['pairs']} if checked else lexical)
@@ -174,6 +176,10 @@ def story_row(match, labels, work, title, author, review, nominated=()):
     else:
         tier, group = 1, '部分符合' if len(covered) < len(labels) else '相关线索'
     score = tier * 1000 + len(hits) * 100 + len(covered) * 10 + int(bool(checked and hits))
+    if optional:
+        # Compare coverage of the main request before counting bonus preferences.
+        core = {i for i, label in enumerate(labels) if label not in optional}
+        score += 10000 * len(core & covered)
     by_quote = defaultdict(list)
     for i, label in enumerate(labels):
         source = hits.get(i) or meta.get(i)

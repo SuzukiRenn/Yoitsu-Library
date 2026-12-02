@@ -77,27 +77,32 @@ def short_terms(values, limit):
 
 
 def extract(query):
-    intent = ask_model(course_story.INTENT_PROMPT, query, 1200)
+    intent = ask_model(course_story.INTENT_PROMPT, query, 1800)
     fields = {'keywords', 'tags', 'exclude'}
     if not isinstance(intent, dict) or set(intent) not in (fields, fields | {'mode', 'facets'},
                                                              fields | {'mode', 'facets', 'nominations'}):
         raise ValueError('Unknown intent shape')
-    normalized = {field: short_terms(intent[field], 4) for field in fields}
+    normalized = {field: short_terms(intent[field], course_story.MAX_FACETS if field == 'keywords' else 4)
+                  for field in fields}
     if 'mode' in intent:
         mode, facets = intent['mode'], intent['facets']
-        if mode == 'story' and isinstance(facets, list) and 1 <= len(facets) <= 4:
+        if mode == 'story' and isinstance(facets, list) and 1 <= len(facets) <= course_story.MAX_FACETS:
             groups = {}
+            optional = []
             for facet in facets:
-                if not isinstance(facet, dict) or set(facet) != {'label', 'terms'}:
+                if (not isinstance(facet, dict) or set(facet) - {'label', 'terms', 'optional'}
+                        or not {'label', 'terms'} <= facet.keys() or type(facet.get('optional', False)) is not bool):
                     raise ValueError('Invalid facet')
                 label, = short_terms([facet['label']], 1)
                 if label in groups:
                     raise ValueError('Repeated facet')
                 groups[label] = short_terms(facet['terms'], 6)
+                if facet.get('optional'):
+                    optional.append(label)
             for tag in normalized['tags']:
-                if tag not in groups and len(groups) < 4:
+                if tag not in groups and len(groups) < course_story.MAX_FACETS:
                     groups[tag] = []
-            normalized.update(mode=mode, keywords=list(groups), tags=[], facets=groups,
+            normalized.update(mode=mode, keywords=list(groups), tags=[], facets=groups, optional=optional,
                               nominations=course_story.nominations(intent.get('nominations'), len(facets)))
         elif mode == 'lookup' and facets == []:
             normalized['mode'] = mode
@@ -132,12 +137,50 @@ def entered_intent(post):
     intent = {}
     for field in ('keywords', 'tags', 'exclude'):
         values = [value.strip() for value in re.split('[、,，]', post.get(field, '')) if value.strip()]
-        if len(values)>4 or any(len(value)>24 for value in values):
-            raise ValidationError('每组最多 4 个词，每词最多 24 字。')
+        limit = course_story.MAX_FACETS if field == 'keywords' else 4
+        if len(values)>limit or any(len(value)>24 for value in values):
+            raise ValidationError(f'该组最多 {limit} 个词，每词最多 24 字。')
         intent[field] = list(dict.fromkeys(values))
     if not intent['keywords'] and not intent['tags']:
         raise ValidationError('请填写至少一个检索词或标签。')
     return intent
+
+
+def local_preferences(query):
+    """Recover short search terms from conversational clauses when parsing is offline."""
+    if re.fullmatch(r'《[^》]+》', query):
+        return None
+    clauses = re.split(r'[，,。；;、！？!?\n]|但是|并且|同时|而且|但(?=不|要|希望)', query)
+    request = r'(?:我(?:想看|想读|喜欢)|想看|想读|希望|最好|更喜欢|偏好|不要|排除)'
+    if len([c for c in clauses if c.strip()]) < 2 and not re.match(request, query):
+        return None
+    groups, optional, exclude = {}, [], []
+    equivalents = {
+        '转生': ['转世', '转生'], '世界观严谨': ['设定严谨', '世界观缜密'],
+        '女性视角': ['女主视角', '女性视点'], '获奖': ['得奖', '获奖', '荣获'],
+        '看书': ['爱书', '书痴', '嗜书', '喜欢读书'],
+    }
+    for clause in clauses:
+        clause = clause.strip()
+        negative = re.match(r'^(?:我)?(?:不要|不想看|不喜欢|排除|避免)', clause)
+        bonus = re.match(r'^(?:我)?(?:最好|更喜欢|偏好|喜欢)', clause)
+        term = clause[negative.end():] if negative else clause
+        term = re.sub(r'^(?:我?(?:想看|想读|很喜欢|更喜欢|喜欢)|最好|希望|偏好|能够|能|一些|有关|关于)+', '', term)
+        term = re.sub(r'(?:类型|题材|一点|的故事|的小说|的)$', '', term).strip()
+        term = re.sub(r'^(?:主角|主人公)(?:喜欢|爱好|热爱|爱)(?=.{2,})', '', term)
+        term = re.sub(r'^(世界观|设定|剧情|逻辑)(?:要|很|比较)', r'\1', term)
+        term = {'得过奖':'获奖', '得奖':'获奖', '读书':'看书'}.get(term, term)
+        if not 1 < len(term) <= 24 or not catalog.search_key(term):
+            continue
+        if negative:
+            if len(exclude) < 4:
+                exclude.append(term)
+        elif term not in groups and len(groups) < course_story.MAX_FACETS:
+            groups[term] = equivalents.get(term, [])
+            if bonus:
+                optional.append(term)
+    if groups:
+        return dict(mode='story', keywords=list(groups), facets=groups, optional=optional, tags=[], exclude=exclude)
 
 
 def ranked_matches(intent, *, candidates=None, reviews=None):
@@ -189,12 +232,12 @@ def ranked_matches(intent, *, candidates=None, reviews=None):
                                              nominated=bool(nominated))
             if match:
                 row = course_story.story_row(match, intent['keywords'], work, title, author,
-                                             (reviews or {}).get(str(work.pk)), nominated)
+                                             (reviews or {}).get(str(work.pk)), nominated, intent.get('optional', ()))
                 if row:
                     ranked.append(row)
                     if candidates is not None and match[0]:
                         # Reserve review space for at most eight independently nominated books.
-                        priority = row.score + (10000 if nominated else 0)
+                        priority = row.score + (1000000 if nominated else 0)
                         candidates.append((priority, work.pk, match[0]))
             continue
         evidence = []
@@ -343,7 +386,8 @@ def start_search(request, cache, browser, key):
             saved = cached_search(request, cache, key)
             previous = (saved or {}).get('intent') or {}
             if previous.get('mode') == 'story' and not intent['tags'] and intent['keywords']:
-                intent.update(mode='story', facets={label: previous['facets'].get(label, [])
+                intent.update(mode='story', optional=[k for k in previous.get('optional', []) if k in intent['keywords']],
+                              facets={label: previous['facets'].get(label, [])
                                                     for label in intent['keywords']})
                 if previous['keywords'] == intent['keywords']:
                     reviews = saved.get('reviews', {})
@@ -362,7 +406,15 @@ def start_search(request, cache, browser, key):
             except MODEL_ERRORS as exc:
                 logger.info('course_intent_fallback type=%s', type(exc).__name__)
                 status = '智能解析暂不可用，已执行普通检索。'
-    if mode == 'ai' and intent and intent.get('mode') == 'story':
+                if isinstance(exc, TimeoutError):
+                    status = '智能解析超时，已执行普通检索。'
+                elif isinstance(exc, services.DomainError) and exc.status == 429:
+                    status = '智能查找次数已达上限，已执行普通检索。'
+    if mode == 'ai' and not intent:
+        intent = local_preferences(query)
+        if intent and not PRIVATE_INPUT.search(query):
+            status += ' 已按「' + '、'.join(intent['keywords']) + '」分项匹配。'
+    elif mode == 'ai' and intent.get('mode') == 'story':
         candidates = []
         ranked_matches(intent, candidates=candidates)
 

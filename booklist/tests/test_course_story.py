@@ -63,6 +63,38 @@ class StorySearchTests(TestCase):
             self.assertEqual(result.context['results'][0]['id'], self.title.pk)
             self.assertEqual(ask.call_count, 1)
 
+    def test_five_preferences_and_offline_search(self):
+        query = '我想看转生类型，但是世界观要严谨，喜欢女性视角一点，最好能得过奖，主角喜欢看书'
+        labels = ['转生', '世界观严谨', '女性视角', '获奖', '看书']
+        facets = [dict(label=s, terms=[], optional=s in ('女性视角', '获奖')) for s in labels]
+        works = [Work.objects.create(original_submitted_title=f'书房记事{n}',
+                 wenku8_description='主角转生后依然喜欢看书。') for n in range(6)]
+        bonus = Work.objects.create(original_submitted_title='都市故事', wenku8_description='女性视角的获奖作品。')
+        for offline in (False, True):
+            replies = [TimeoutError()] if offline else [dict(STORY, facets=facets), TimeoutError()]
+            with self.subTest(offline=offline), patch('booklist.course_find.ask_model', side_effect=replies) as ask:
+                page = self.client.post('/find-books/', {'mode':'ai','query':query}, follow=True)
+                self.assertEqual(page.context['intent']['keywords'], labels)
+                self.assertEqual(page.context['intent']['optional'], ['女性视角','获奖'])
+                self.assertEqual(page.context['results'][0]['id'], works[0].pk)
+                self.assertIn('获奖', page.context['results'][0]['missing'])
+                if offline:
+                    self.assertContains(page, '智能解析超时')
+                second = self.client.get(page.context['next_url'])
+                self.assertEqual(second.context['results'][-1]['id'], bonus.pk)
+                edited = self.client.post(page.context['search_url'], dict(mode='conditions',query=query,
+                    keywords='，'.join(labels),tags='',exclude='都市'), follow=True)
+                self.assertEqual(edited.context['intent']['optional'], ['女性视角','获奖'])
+                self.assertEqual(ask.call_count, len(replies))
+
+    def test_offline_search_preserves_exclusions(self):
+        keep = Work.objects.create(original_submitted_title='王国日记', wenku8_description='转生成为骑士。')
+        Work.objects.create(original_submitted_title='城堡夜话', wenku8_description='转生后遭遇恐怖事件。')
+        with patch('booklist.course_find.ask_model', side_effect=TimeoutError()) as ask:
+            page = self.client.post('/find-books/', {'mode':'ai','query':'我想看转生类型，但不要恐怖'}, follow=True)
+            self.assertEqual([r['id'] for r in page.context['results']], [keep.pk])
+            ask.assert_called_once()
+
     def test_public_reasons_and_revocation(self):
         _, session = accounts.register('story_reader', '读者', 'CourseDemo!owner92')
         principal = session.account.principal
