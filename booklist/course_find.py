@@ -17,7 +17,7 @@ from django.db import OperationalError
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 
-from . import catalog, public_booklist, services
+from . import catalog, course_story, public_booklist, services
 from .catalog_views import page, read_limit
 from .course_common import clean, page_error
 from .models import WorkAlias
@@ -26,13 +26,8 @@ from .views import database_unavailable
 logger = logging.getLogger(__name__)
 model_slot = BoundedSemaphore(1)
 DEEPSEEK_URL = 'https://api.deepseek.com/chat/completions'
-PROMPT = (
-    '将读者的找书请求解析为 json 对象，只允许 keywords、tags、exclude 三个数组。'
-    '每个数组最多4项，每项是中文或英文短词，最多24字。keywords 是可识别的书名、作者、题材或情节短词，'
-    'tags 是题材标签，exclude 是不希望出现的词。无法确定的数组留空。不要生成书名或作品推荐，不要解释。'
-    '例如：{"keywords":["魔法","学院"],"tags":["奇幻"],"exclude":["恐怖"]}'
-)
-PRIVATE_INPUT = re.compile(r'\S+@\S+|\d{11,}|(?:sk-|Bearer +)[A-Za-z0-9_-]{8,}', re.I)
+PRIVATE_INPUT = course_story.PRIVATE
+MODEL_ERRORS = (services.DomainError, HTTPError, URLError, OSError, KeyError, IndexError, TypeError, ValueError)
 FIND_PATH = '/find-books/'
 SEARCH_COOKIE = 'course_booklist_find'
 SEARCH_TTL = 3600
@@ -46,16 +41,16 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def extract(query):
-    payload = {'model': settings.COURSE_DEEPSEEK_MODEL, 'max_tokens': 384,
+def ask_model(prompt, query, max_tokens):
+    payload = {'model': settings.COURSE_DEEPSEEK_MODEL, 'max_tokens': max_tokens,
                'thinking': {'type': 'disabled'}, 'response_format': {'type': 'json_object'},
-               'messages': [{'role': 'system', 'content': PROMPT}, {'role': 'user', 'content': query}]}
+               'messages': [{'role': 'system', 'content': prompt}, {'role': 'user', 'content': query}]}
     request = Request(DEEPSEEK_URL, data=json.dumps(payload).encode('utf-8'), headers={
         'Content-Type': 'application/json', 'Authorization': 'Bearer ' + settings.COURSE_DEEPSEEK_KEY}, method='POST')
     if not model_slot.acquire(blocking=False):
         raise ValueError('Model request already in flight')
     try:
-        with build_opener(NoRedirect()).open(request, timeout=5) as response:
+        with build_opener(NoRedirect()).open(request, timeout=8) as response:
             raw = response.read(32769)
     finally:
         model_slot.release()
@@ -66,19 +61,46 @@ def extract(query):
     content = choice['message']['content']
     if choice.get('finish_reason') != 'stop' or not isinstance(content, str) or not content.strip():
         raise ValueError('Incomplete or blank JSON')
-    intent = json.loads(content)
-    if not isinstance(intent, dict) or set(intent) != {'keywords', 'tags', 'exclude'}:
+    return json.loads(content)
+
+
+def short_terms(values, limit):
+    if not isinstance(values, list) or len(values) > limit:
+        raise ValueError('Invalid term list')
+    terms = []
+    for value in values:
+        if (not isinstance(value, str) or not 1 <= len(value.strip()) <= 24
+                or any(ord(char) < 32 for char in value) or not catalog.search_key(value)):
+            raise ValueError('Invalid term')
+        terms.append(value.strip())
+    return list(dict.fromkeys(terms))
+
+
+def extract(query):
+    intent = ask_model(course_story.INTENT_PROMPT, query, 650)
+    fields = {'keywords', 'tags', 'exclude'}
+    if not isinstance(intent, dict) or set(intent) not in (fields, fields | {'mode', 'facets'}):
         raise ValueError('Unknown intent shape')
-    normalized = {}
-    for field, values in intent.items():
-        if not isinstance(values, list) or len(values)>4:
-            raise ValueError('Invalid field size')
-        terms = []
-        for value in values:
-            if not isinstance(value, str) or not 1<=len(value.strip())<=24 or any(ord(char)<32 for char in value):
-                raise ValueError('Invalid term')
-            terms.append(value.strip())
-        normalized[field] = list(dict.fromkeys(terms))
+    normalized = {field: short_terms(intent[field], 4) for field in fields}
+    if 'mode' in intent:
+        mode, facets = intent['mode'], intent['facets']
+        if mode == 'story' and isinstance(facets, list) and 1 <= len(facets) <= 4:
+            groups = {}
+            for facet in facets:
+                if not isinstance(facet, dict) or set(facet) != {'label', 'terms'}:
+                    raise ValueError('Invalid facet')
+                label, = short_terms([facet['label']], 1)
+                if label in groups:
+                    raise ValueError('Repeated facet')
+                groups[label] = short_terms(facet['terms'], 6)
+            for tag in normalized['tags']:
+                if tag not in groups and len(groups) < 4:
+                    groups[tag] = []
+            normalized.update(mode=mode, keywords=list(groups), tags=[], facets=groups)
+        elif mode == 'lookup' and facets == []:
+            normalized['mode'] = mode
+        else:
+            raise ValueError('Invalid intent mode')
     if not normalized['keywords'] and not normalized['tags']:
         raise ValueError('No positive terms')
     return normalized
@@ -116,7 +138,7 @@ def entered_intent(post):
     return intent
 
 
-def ranked_matches(intent):
+def ranked_matches(intent, *, candidates=None, reviews=None):
     terms = {}
     for value in intent['keywords'] + intent['tags']:
         if key := catalog.search_key(value):
@@ -134,6 +156,12 @@ def ranked_matches(intent):
         aliases[work_id].append((value, catalog.search_key(value)))
     exclusions = set(filter(None, map(catalog.search_key, intent['exclude'])))
     ranked = []
+    groups = []
+    reasons = {}
+    if intent.get('mode') == 'story':
+        facets = intent['facets']
+        groups = [set(map(catalog.search_key, [label, *facets[label]])) for label in intent['keywords']]
+        reasons = course_story.public_reasons()
     works = list(eligible)
     manuals = catalog.manual_display_metadata(works)
     for work in works:
@@ -149,11 +177,30 @@ def ranked_matches(intent):
             haystack = (title_key, author_key, description_key, *tag_keys, *(key for _, key in work_aliases))
             if any(value in field for value in exclusions for field in haystack):
                 continue
+        if groups:
+            texts = [description_key, title_key, *tag_keys, *(catalog.search_key(r) for r in reasons.get(work.pk, ()))]
+            if not any(term in text for group in groups for term in group for text in texts):
+                continue
+            match = course_story.story_match(groups, title, tag_names, description, reasons.get(work.pk, ()))
+            if match:
+                row = course_story.story_row(match, intent['keywords'], work, title, author,
+                                             (reviews or {}).get(str(work.pk)))
+                if row:
+                    ranked.append(row)
+                    if candidates is not None and match[0]:
+                        candidates.append((row[0], work.pk, match[0]))
+            continue
         evidence = []
         score = 0
         missing = []
         for key, term in terms.items():
-            if key in tag_keys:
+            if intent.get('mode') == 'lookup' and key in (title_key, author_key):
+                score += 20
+                evidence.append(('书名', title, '') if key == title_key else ('作者', author, ''))
+            elif intent.get('mode') == 'lookup' and any(key == alias_key for _, alias_key in work_aliases):
+                score += 18
+                evidence.append(('别名', next(value for value, alias_key in work_aliases if key == alias_key), ''))
+            elif key in tag_keys:
                 score += 4
                 evidence.append(('标签', tag_keys[key], ''))
             elif key in title_key:
@@ -212,7 +259,7 @@ def display_search(request, search_id, saved):
     terms = intent or {'keywords': [query], 'tags': [], 'exclude': []}
     raw_page = request.GET.get('page', '1')
     number = int(raw_page) if re.fullmatch('[1-9][0-9]{0,5}', raw_page) else 1
-    current = Paginator(ranked_matches(terms), PER_PAGE).get_page(number)
+    current = Paginator(ranked_matches(terms, reviews=saved.get('reviews')), PER_PAGE).get_page(number)
     url = search_url(search_id, current.number)
     if request.get_full_path() != url:
         return redirect_to(url, status=302)
@@ -262,23 +309,31 @@ def search_page(request):
             cache.delete(key)
         response = redirect_to(FIND_PATH)
     else:
-        response = start_search(request, cache, browser)
+        response = start_search(request, cache, browser, key)
     if new_browser:
         response.set_cookie(SEARCH_COOKIE, browser, path=FIND_PATH, secure=settings.COOKIE_SECURE,
                             httponly=True, samesite='Lax')
     return response
 
 
-def start_search(request, cache, browser):
+def start_search(request, cache, browser, key):
     try:
         query = clean(request.POST.get('query', ''), 180)
     except ValidationError as exc:
         return page_error(request, exc.messages[0], 400)
     intent, status = None, ''
+    reviews = {}
     mode = request.POST.get('mode')
     if mode == 'conditions':
         try:
             intent = entered_intent(request.POST)
+            saved = cached_search(request, cache, key)
+            previous = (saved or {}).get('intent') or {}
+            if previous.get('mode') == 'story' and not intent['tags'] and intent['keywords']:
+                intent.update(mode='story', facets={label: previous['facets'].get(label, [])
+                                                    for label in intent['keywords']})
+                if previous['keywords'] == intent['keywords']:
+                    reviews = saved.get('reviews', {})
         except ValidationError as exc:
             return page_error(request, exc.messages[0], 400)
     elif mode == 'ai':
@@ -290,11 +345,23 @@ def start_search(request, cache, browser):
                     raise ValueError('Unavailable')
                 reserve_model_budget(request)
                 intent = extract(query)
-            except (services.DomainError, HTTPError, URLError, OSError, KeyError, IndexError, TypeError, ValueError) as exc:
+            except MODEL_ERRORS as exc:
                 logger.info('course_intent_fallback type=%s', type(exc).__name__)
                 status = '智能解析暂不可用，已执行普通检索。'
+    if mode == 'ai' and intent and intent.get('mode') == 'story':
+        candidates = []
+        ranked_matches(intent, candidates=candidates)
+
+        def ask_review(prompt, payload, max_tokens):
+            reserve_model_budget(request)
+            return ask_model(prompt, payload, max_tokens)
+
+        try:
+            reviews = course_story.review_candidates(intent, candidates, ask_review)
+        except MODEL_ERRORS as exc:
+            logger.info('course_review_fallback type=%s', type(exc).__name__)
     search_id = token_hex(16)
     cache.set(f'{browser}:{search_id}', {
-        'query': query, 'intent': intent, 'status': status, 'account_id': getattr(request.account, 'pk', None),
+        'query': query, 'intent': intent, 'reviews': reviews, 'status': status, 'account_id': getattr(request.account, 'pk', None),
     }, timeout=SEARCH_TTL)
     return redirect_to(search_url(search_id))

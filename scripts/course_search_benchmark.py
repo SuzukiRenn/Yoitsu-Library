@@ -29,7 +29,7 @@ CASES = [
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--live', action='store_true', help='Make one real API call per question; may incur cost.')
+    parser.add_argument('--live', action='store_true', help='Make up to two real API calls per question; may incur cost.')
     options = parser.parse_args()
     demo = (settings.BASE_DIR / '.runtime').resolve()
     if settings.ENV != 'development' or demo not in settings.DATA_DIR.resolve().parents:
