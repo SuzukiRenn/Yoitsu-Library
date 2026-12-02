@@ -28,6 +28,7 @@ class ShelfStar extends HTMLElement {
       this.button = document.createElement('button');
       this.button.type = 'button';
       this.button.className = 'favorite-toggle';
+      this.button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 3 2.74 5.75 6.31.84-4.61 4.4 1.15 6.27L12 17.18l-5.59 3.08 1.15-6.27-4.61-4.4 6.31-.84Z"/></svg>';
       this.note = document.createElement('span');
       this.note.className = 'favorite-notice';
       this.note.setAttribute('role', 'status');
@@ -43,7 +44,6 @@ class ShelfStar extends HTMLElement {
   paint() {
     if (!this.button) return;
     const active = saved.has(this.dataset.target);
-    this.button.textContent = active ? '★' : '☆';
     this.button.setAttribute('aria-pressed', String(active));
     const text = active ? '取消收藏' : '收藏到我的书架';
     this.button.setAttribute('aria-label', text);
