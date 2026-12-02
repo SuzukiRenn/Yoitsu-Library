@@ -3,7 +3,7 @@
 {% block course_layout %}course-find{% endblock %}
 {% block course_content %}
 <header class="course-heading"><h1>AI找书</h1></header>
-<form method="post" action="{{ search_url|default:'/find-books/' }}" class="course-panel course-search" data-course-search-form="{{ search_id }}" autocomplete="off">
+<form method="post" action="{{ search_url|default:'/find-books/' }}" class="course-panel course-search" data-story-nominations data-course-search-form="{{ search_id }}" autocomplete="off">
   {% csrf_token %}
   <label for="find-query">你想找什么样的小说？</label>
   <textarea id="find-query" name="query" maxlength="180" required placeholder="搜索轻小说目录：书名、作者、标签或情节">{{ query }}</textarea>
@@ -36,7 +36,10 @@
       <div class="course-book-result-body">
         <h3 id="find-result-{{ item.id }}">{{ item.title }}</h3>
         {% if item.author %}<p class="section-note">{{ item.author }}</p>{% endif %}
-        {% if item.evidence %}<ul>{% for evidence in item.evidence %}<li>{{ evidence }}</li>{% endfor %}</ul>{% endif %}
+        {% if item.group %}<p class="section-note">{{ item.group }}</p>
+        {% if item.support %}<ul>{% for ref in item.support %}<li>{{ ref.labels|join:'、' }} · {{ ref.source }}「{{ ref.quote }}」</li>{% endfor %}</ul>{% endif %}
+        {% if item.inferred %}<p class="section-note">AI 推测 · {{ item.inferred|join:'、' }}</p>{% endif %}
+        {% elif item.evidence %}<ul>{% for evidence in item.evidence %}<li>{{ evidence }}</li>{% endfor %}</ul>{% endif %}
         {% if item.missing %}<p class="section-note">未找到依据 {{ item.missing|join:'、' }}</p>{% endif %}
       </div>
       </a>

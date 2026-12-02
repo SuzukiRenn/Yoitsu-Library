@@ -77,9 +77,10 @@ def short_terms(values, limit):
 
 
 def extract(query):
-    intent = ask_model(course_story.INTENT_PROMPT, query, 650)
+    intent = ask_model(course_story.INTENT_PROMPT, query, 1200)
     fields = {'keywords', 'tags', 'exclude'}
-    if not isinstance(intent, dict) or set(intent) not in (fields, fields | {'mode', 'facets'}):
+    if not isinstance(intent, dict) or set(intent) not in (fields, fields | {'mode', 'facets'},
+                                                             fields | {'mode', 'facets', 'nominations'}):
         raise ValueError('Unknown intent shape')
     normalized = {field: short_terms(intent[field], 4) for field in fields}
     if 'mode' in intent:
@@ -96,7 +97,8 @@ def extract(query):
             for tag in normalized['tags']:
                 if tag not in groups and len(groups) < 4:
                     groups[tag] = []
-            normalized.update(mode=mode, keywords=list(groups), tags=[], facets=groups)
+            normalized.update(mode=mode, keywords=list(groups), tags=[], facets=groups,
+                              nominations=course_story.nominations(intent.get('nominations'), len(facets)))
         elif mode == 'lookup' and facets == []:
             normalized['mode'] = mode
         else:
@@ -164,6 +166,7 @@ def ranked_matches(intent, *, candidates=None, reviews=None):
         reasons = course_story.public_reasons()
     works = list(eligible)
     manuals = catalog.manual_display_metadata(works)
+    suggestions = course_story.resolve_nominations(intent.get('nominations', []), works, manuals, aliases)
     for work in works:
         title, author, description = catalog.display_text(work, manuals.get(work.pk))
         description = description or ''
@@ -179,16 +182,20 @@ def ranked_matches(intent, *, candidates=None, reviews=None):
                 continue
         if groups:
             texts = [description_key, title_key, *tag_keys, *(catalog.search_key(r) for r in reasons.get(work.pk, ()))]
-            if not any(term in text for group in groups for term in group for text in texts):
+            nominated = suggestions.get(work.pk, ())
+            if not nominated and not any(term in text for group in groups for term in group for text in texts):
                 continue
-            match = course_story.story_match(groups, title, tag_names, description, reasons.get(work.pk, ()))
+            match = course_story.story_match(groups, title, tag_names, description, reasons.get(work.pk, ()),
+                                             nominated=bool(nominated))
             if match:
                 row = course_story.story_row(match, intent['keywords'], work, title, author,
-                                             (reviews or {}).get(str(work.pk)))
+                                             (reviews or {}).get(str(work.pk)), nominated)
                 if row:
                     ranked.append(row)
                     if candidates is not None and match[0]:
-                        candidates.append((row[0], work.pk, match[0]))
+                        # Reserve review space for at most eight independently nominated books.
+                        priority = row.score + (10000 if nominated else 0)
+                        candidates.append((priority, work.pk, match[0]))
             continue
         evidence = []
         score = 0
@@ -227,10 +234,16 @@ def ranked_matches(intent, *, candidates=None, reviews=None):
 
 
 def result_rows(ranked):
-    return [{'id': work.pk, 'title': title, 'author': author, 'cover_url': catalog.display_cover(work),
-             'evidence': [f'{label}「{excerpt(value, key) if key else value}」' for label, value, key in evidence],
-             'missing': missing}
-            for _, work, title, author, evidence, missing in ranked]
+    results = []
+    for row in ranked:
+        _, work, title, author, evidence, missing = row[:6]
+        item = {'id': work.pk, 'title': title, 'author': author, 'cover_url': catalog.display_cover(work),
+                'evidence': [f'{label}「{excerpt(value, key) if key else value}」' for label, value, key in evidence],
+                'missing': missing}
+        if isinstance(row, course_story.StoryResult):
+            item.update(group=row.group, support=row.support, inferred=row.inferred)
+        results.append(item)
+    return results
 
 
 def search_url(search_id, number=1):
@@ -334,6 +347,7 @@ def start_search(request, cache, browser, key):
                                                     for label in intent['keywords']})
                 if previous['keywords'] == intent['keywords']:
                     reviews = saved.get('reviews', {})
+                    intent['nominations'] = previous.get('nominations', [])
         except ValidationError as exc:
             return page_error(request, exc.messages[0], 400)
     elif mode == 'ai':

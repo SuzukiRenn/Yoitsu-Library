@@ -6,7 +6,7 @@ from django.utils import timezone
 
 from booklist import accounts, course_story, public_booklist
 from booklist.course_find import ranked_matches
-from booklist.models import Recommendation, Work
+from booklist.models import Recommendation, Work, WorkAlias
 
 QUERY = '我想看一些有关旅行的，同时我很喜欢主角之间有的小互动'
 FACETS = [{'label': '旅行', 'terms': ['结伴上路', '踏上旅程']},
@@ -114,3 +114,65 @@ class StorySearchTests(TestCase):
                 'keywords':'旅行,主角互动','exclude':'随笔','tags':''}, follow=True)
             self.assertContains(adjusted, '她笑他算错了车钱')
             self.assertEqual(ask.call_count, 2)
+
+    def test_nomination_recovers_unlisted_book_and_labels_uncertainty(self):
+        book = Work.objects.create(original_submitted_title='狼与香辛料(狼与辛香料)',
+            wenku8_author='支仓冻砂', wenku8_description='北方的麦子成熟了。')
+        partial = Work.objects.create(original_submitted_title='教室日记',
+            wenku8_description='两个同桌总是斗嘴。')
+        names = [{'title': '狼与香辛料', 'author': '支仓冻砂', 'facets': [0, 1]},
+                 {'title': '不存在的书名', 'author': '作者', 'facets': [0, 1]}]
+        def model(prompt, payload, limit):
+            if prompt == course_story.INTENT_PROMPT:
+                return dict(STORY, nominations=names)
+            self.assertIn(book.pk, [item['id'] for item in json.loads(payload)['works']])
+            return {'matches': [[self.book.pk, 0, 0], [self.book.pk, 1, 1], [partial.pk, 1, 0]]}
+        with patch('booklist.course_find.ask_model', side_effect=model) as ask:
+            page = self.client.post('/find-books/', {'mode': 'ai', 'query': QUERY}, follow=True)
+            rows = page.context['results']
+            self.assertEqual([r['id'] for r in rows[:3]], [self.book.pk, book.pk, partial.pk])
+            self.assertEqual([r['group'] for r in rows[:3]], ['原文有据', 'AI 提名', '部分符合'])
+            self.assertEqual(rows[1]['support'], [])
+            self.assertEqual(rows[1]['inferred'], ['旅行', '主角互动'])
+            self.assertContains(page, 'AI 推测 · 旅行、主角互动')
+            self.assertNotContains(page, '不存在的书名')
+            book.hidden_at = timezone.now()
+            book.save()
+            self.assertNotContains(self.client.get(page.context['search_url']), '狼与辛香料')
+            self.assertEqual(ask.call_count, 2)
+
+    def test_mixed_evidence_alias_and_exclusions(self):
+        book = Work.objects.create(original_submitted_title='行商手记', wenku8_author='某作者',
+                                  wenku8_description='商人与少女结伴上路。')
+        WorkAlias.objects.create(work=book, alias='北路', normalized_alias='北路')
+        name = {'title':'北路', 'author':'某作者', 'facets':[0, 1]}
+        with patch('booklist.course_find.ask_model', side_effect=[
+                dict(STORY, nominations=[name]), {'matches':[[book.pk, 0, 0]]}]) as ask:
+            page = self.client.post('/find-books/', {'mode':'ai','query':QUERY}, follow=True)
+            row = next(r for r in page.context['results'] if r['id'] == book.pk)
+            self.assertEqual(row['support'][0]['labels'], ['旅行'])
+            self.assertEqual(row['inferred'], ['主角互动'])
+            self.assertContains(page, '旅行 · 简介「商人与少女结伴上路。」')
+            page = self.client.post(page.context['search_url'], {'mode':'conditions','query':QUERY,
+                'keywords':'旅行,主角互动','tags':'','exclude':'北路'}, follow=True)
+            self.assertNotContains(page, '行商手记')
+            self.assertEqual(ask.call_count, 2)
+
+    def test_rejects_ambiguous_wrong_author_and_archived_alias(self):
+        name = {'title':'潮声', 'author':'作家甲', 'facets':[0,1]}
+        same = Work.objects.create(original_submitted_title='潮声', wenku8_author='作家甲')
+        Work.objects.create(original_submitted_title='潮声', wenku8_author='作家甲')
+        Work.objects.create(original_submitted_title='暗夜', wenku8_author='作家乙')
+        WorkAlias.objects.create(work=same, alias='旧译', normalized_alias='旧译', archived_at=timezone.now())
+        names = [name, dict(name,title='暗夜'), dict(name,title='旧译')]
+        with patch('booklist.course_find.ask_model', side_effect=[dict(STORY,nominations=names),
+                                                                   {'matches':[]}]):
+            page = self.client.post('/find-books/', {'mode':'ai','query':QUERY}, follow=True)
+            for title in ('潮声','暗夜','旧译'):
+                self.assertNotContains(page,title)
+
+    def test_ignore_bad_nominations_and_cap(self):
+        valid = {'title':'一册书', 'author':'作者', 'facets':[0]}
+        self.assertEqual(len(course_story.nominations([valid] * 20, 2)), 8)
+        self.assertEqual(course_story.nominations([None, dict(valid,facets=[True]), dict(valid,facets=[2]),
+                         dict(valid,author=''), valid], 2), [valid])
