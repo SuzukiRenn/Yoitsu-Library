@@ -36,7 +36,13 @@ class ShelfStar extends HTMLElement {
         event.stopPropagation();
         this.activate().catch(error => { this.note.textContent = error.message; });
       });
-      this.append(this.button, this.note);
+      const control = document.createElement('span');
+      control.className = 'recommend-control';
+      this.tip = document.createElement('span');
+      this.tip.className = 'control-tooltip';
+      this.tip.setAttribute('role', 'tooltip');
+      control.append(this.button, this.tip);
+      this.append(control, this.note);
     }
     this.paint();
     if (owner && !ready && !loading) refresh().catch(error => { this.note.textContent = error.message; });
@@ -47,7 +53,7 @@ class ShelfStar extends HTMLElement {
     this.button.setAttribute('aria-pressed', String(active));
     const text = active ? '取消收藏' : '收藏到我的书架';
     this.button.setAttribute('aria-label', text);
-    this.button.title = text;
+    this.tip.textContent = text;
     this.button.disabled = pending.has(this.dataset.target);
   }
   async activate() {
