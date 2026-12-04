@@ -37,6 +37,7 @@ class LiveStatsTests(TestCase):
         self.assertNotIn('title', row)  # Polling does not ship metadata/covers or rebuild the shelf.
 
     def test_activity_counts_are_separate_and_zero_entry_can_only_rejoin_via_form(self):
+        books.set_relation(self.work, self.person, 'recommend', True)
         self.submit_activity()
         activities.like(self.activity.pk, self.work.pk, self.other, True)
         row = self.stats(True).json()['results'][0]

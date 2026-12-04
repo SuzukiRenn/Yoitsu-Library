@@ -337,6 +337,8 @@ class ScopedContribution(Timestamped):
 
 
 class Recommendation(ScopedContribution):
+    public_source = models.ForeignKey('PublicRecommendation', null=True, on_delete=models.SET_NULL,
+                                      related_name='activity_sources')
     reason = models.TextField(default='')
     contains_spoilers = models.BooleanField(default=False)
     reason_references = models.JSONField(default=list)
@@ -375,6 +377,7 @@ class PublicRecommendation(Timestamped):
     work = models.ForeignKey(Work, on_delete=P)
     anonymous_client = models.ForeignKey(AnonymousClient, on_delete=P)
     origin = models.CharField(max_length=20, default='submit')
+    standalone = models.BooleanField(default=True, db_default=True)
     withdrawn_at = models.DateTimeField(null=True)
     invalidated_at = models.DateTimeField(null=True)
     archived_at = models.DateTimeField(null=True)

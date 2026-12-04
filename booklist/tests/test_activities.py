@@ -43,6 +43,11 @@ class ActivityTests(TestCase):
         browser=Client(); token, person=services.issue_anonymous();browser.cookies[settings.ANONYMOUS_COOKIE]=token
         return browser,person
 
+    def keep_catalog_work(self):
+        self.work.wenku8_book_id = 12345
+        self.work.identity_status = 'matched'
+        self.work.save(update_fields=['wenku8_book_id','identity_status'])
+
     def test_navigation_opens_current_and_archive_stays_browsable(self):
         self.assertRedirects(self.client.get('/activities/'), f'/activities/{self.period.pk}/')
         self.assertContains(self.client.get(f'/activities/{self.period.pk}/'),
@@ -122,6 +127,7 @@ class ActivityTests(TestCase):
         self.assertNotContains(page, '&amp;edit=1')
 
     def test_monthly_detail_rejects_invalid_context_and_invisible_entries_but_keeps_zero_entry_readable(self):
+        self.keep_catalog_work()
         self.submit()
         path = f'/works/{self.work.pk}/'
         for query in ('activity=0', 'activity=01', 'activity=abc', 'activity=1&activity=2', 'unknown=1'):
@@ -190,6 +196,7 @@ class ActivityTests(TestCase):
         self.assertEqual(books.reasons().get().reason, '已有理由')
 
     def test_plus_one_cannot_create_or_revive_a_missing_entry_or_bypass_hidden_work(self):
+        self.keep_catalog_work()
         self.assertEqual(self.action('recommend', {'enabled': True}).status_code, 404)
         self.assertFalse(ActivityWork.objects.exists())
         self.submit(); self.action('withdraw')
@@ -274,6 +281,7 @@ class ActivityTests(TestCase):
         self.assertEqual(activities.recs(second.pk).count(), 1)
 
     def test_new_snapshot_after_zero_cycle_uses_current_metadata(self):
+        self.keep_catalog_work()
         self.submit();snap=ActivityWork.objects.get()
         self.action('withdraw')
         self.assertEqual(activities.listing(self.period.pk)['total'],0)
@@ -286,6 +294,7 @@ class ActivityTests(TestCase):
         self.assertEqual((row['title'],row['author']),('新标题','新作者'))
 
     def test_like_cannot_create_snapshot_or_enter_another_period(self):
+        self.keep_catalog_work()
         self.work.public_added_at=self.now;self.work.save()
         self.assertEqual(self.action('like',{'enabled':True}).status_code,409)
         self.assertFalse(ActivityWork.objects.exists())
@@ -402,6 +411,7 @@ class ActivityTests(TestCase):
         self.assertFalse(ActivityWork.objects.exists());self.assertFalse(Recommendation.objects.exists());self.assertFalse(PublicRecommendation.objects.exists())
 
     def test_governance_and_reason_empty_do_not_reduce_activity_recommenders(self):
+        self.keep_catalog_work()
         self.submit('原文');Recommendation.objects.filter(scope='activity').update(text_hidden_at=self.now)
         self.action('reason',{'reason':'新文'})
         row=activities.listing(self.period.pk)['results'][0]

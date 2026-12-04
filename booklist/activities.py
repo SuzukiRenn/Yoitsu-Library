@@ -169,10 +169,12 @@ def submit(activity_id, client, data):
             anonymous_client=client, reason=reason, reason_references=refs, contains_spoilers=bool(reason) and data.get('contains_spoilers', False), text_hidden_at=hidden.text_hidden_at if hidden else None)
         from .notifications import co_recommended
         co_recommended(work, client, activity)
+        if activity.sync_public:
+            books.link_activity_source(row, work)
     lock_participation(activity)
     if activity.sync_public:
-        books.set_relation(work, client, 'recommend', True, origin='activity')
-        if data['copy_public_reason'] and reason and not books.reasons().filter(work=work, anonymous_client=client).exists():
+        has_public = books.recommendations().filter(work=work, anonymous_client=client).exists()
+        if has_public and data['copy_public_reason'] and reason and not books.reasons().filter(work=work, anonymous_client=client).exists():
             books.set_reason(work, client, reason, data.get('contains_spoilers'), refs, reference_source=row)
     return {'status': 'saved', 'activity_id': activity.pk, 'work_id': work.pk}
 
@@ -192,13 +194,16 @@ def edit_reason(row, text, contains_spoilers=None, references=None):
 @transaction.atomic
 def withdraw(activity_id, work_id, client):
     activity = require_open(activity_id); work = books.require_work(work_id, public=False)
-    changed = recs(activity_id).filter(work_id=work_id, anonymous_client=client).update(withdrawn_at=timezone.now(), updated_at=timezone.now())
-    if changed:
+    row = recs(activity_id).filter(work_id=work_id, anonymous_client=client).first()
+    if row:
+        row.withdrawn_at = timezone.now()
+        row.save(update_fields=['withdrawn_at', 'updated_at'])
         from .notifications import retract_co_recommendation
         retract_co_recommendation(work, client, activity)
-    if changed and not recs(activity_id).filter(work_id=work_id).exists():
-        from .lifecycle import finish_activity_cycle
-        finish_activity_cycle(activity_id, work)
+        books.removed_activity_source(row, work)
+        if not recs(activity_id).filter(work_id=work_id).exists():
+            from .lifecycle import finish_activity_cycle
+            finish_activity_cycle(activity_id, work)
     return {'status': 'saved'}
 
 
