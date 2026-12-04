@@ -27,7 +27,7 @@ class CuratedShelf(Timestamped):
     hidden = models.BooleanField(default=False)
 
 
-CURATOR_ROLES = [('member', '成员'), ('editor', '策展者')]
+CURATOR_ROLES = [('member', '成员'), ('editor', '书单编辑')]
 
 
 class Curator(models.Model):

@@ -458,13 +458,20 @@ class CourseTests(TestCase):
         self.assertEqual(self.answer_invite(reader, shelf).status_code, 302)
         self.assertContains(reader.get(path), '协作草稿')
         self.assertEqual(shelf.memberships.get().role, 'member')
+        self.assertContains(owner.get(path), '<option value="editor">书单编辑</option>', html=True)
         self.assertEqual(send('editor').status_code, 302)
         self.assertEqual(shelf.memberships.get().role, 'member')
+        self.assertEqual(shelf.invitations.get().role, 'editor')
+        self.assertContains(owner.get(path), '书单编辑 · 等待接受')
+        for page in ('/notifications/', '/curated/'):
+            self.assertContains(reader.get(page), '以书单编辑身份协作')
         self.assertEqual(self.answer_invite(reader, shelf, 'decline_invite').status_code, 302)
         self.assertEqual(shelf.memberships.get().role, 'member')
         self.assertEqual(send('editor').status_code, 302)
         self.assertEqual(self.answer_invite(reader, shelf).status_code, 302)
         self.assertEqual(shelf.memberships.get().role, 'editor')
+        self.assertContains(owner.get(path), f'{self.member.display_name} · 书单编辑')
+        self.assertContains(reader.get('/curated/'), '书单编辑')
 
     def test_changed_or_hidden_invitation_cannot_be_accepted_from_an_old_form(self):
         owner, reader = self.browser(self.owner_token), self.browser(self.member_token)

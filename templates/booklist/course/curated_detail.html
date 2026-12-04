@@ -150,7 +150,7 @@
     <form method="post" action="/curated/{{ shelf.pk }}/" class="course-invite" autocomplete="off">
       {% include 'booklist/course/version.html' with version=shelf.version %}
       <label>对方 QQ 邮箱 <input name="qq_email" type="email" required maxlength="254" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-      <label>角色 <select name="role"><option value="member">成员</option><option value="editor">策展者</option></select></label>
+      <label>角色 <select name="role">{% for value, label in curator_roles %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
       <button name="action" value="invite">发送邀请</button>
     </form>
   </details>

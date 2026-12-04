@@ -8,7 +8,7 @@ from django.db.models import Prefetch, Q
 from . import accounts, catalog, qq_login, services
 from .catalog_views import page
 from .course_common import bump, clean, conflict, course_page, deny, integer, require_reader, require_version, visible_work
-from .course_models import CuratedShelf, Curator, CuratorInvitation, CuratedEdition, Nomination
+from .course_models import CURATOR_ROLES, CuratedShelf, Curator, CuratorInvitation, CuratedEdition, Nomination
 from .models import Account
 
 NOTICES = {
@@ -170,6 +170,7 @@ def detail(request, shelf_id):
         'notice': NOTICES.get(notice), 'offer_another': notice in ('added', 'proposed'),
         'memberships': shelf.memberships.select_related('account').order_by('pk') if show_draft and role == 'owner' else [],
         'sent_invitations': shelf.invitations.select_related('recipient').order_by('pk') if show_draft and role == 'owner' else [],
+        'curator_roles': CURATOR_ROLES,
         **(draft_context(shelf, latest) if show_draft else {}),
     })
 
