@@ -71,6 +71,27 @@ def live(row):
     return not any(getattr(row, field, None) for field in ('archived_at', 'invalidated_at', 'withdrawn_at', 'cancelled_at'))
 
 
+def merge_public_sources(primary, materialized):
+    from . import public_booklist as books
+    active = lambda data: not any(data.get(name) for name in ('archived_at', 'invalidated_at', 'withdrawn_at'))
+    public = {pk: data for (table, pk), data in materialized.items()
+              if table == PublicRecommendation._meta.db_table and active(data)}
+    independent = {data['anonymous_client_id'] for data in public.values() if data['standalone']}
+    linked = {(data['anonymous_client_id'], data['activity_id']) for (table, _), data in materialized.items()
+              if table == Recommendation._meta.db_table and active(data) and data['public_source_id'] in public}
+    for row in books.recommendations().filter(work=primary):
+        standalone = row.anonymous_client_id in independent
+        if row.standalone != standalone:
+            save(row, standalone=standalone)
+        for rec in Recommendation.objects.filter(work=primary, anonymous_client_id=row.anonymous_client_id,
+                scope='activity', activity__sync_public=True, archived_at__isnull=True,
+                withdrawn_at__isnull=True, invalidated_at__isnull=True):
+            if (row.anonymous_client_id, rec.activity_id) in linked and rec.public_source_id != row.pk:
+                save(rec, public_source_id=row.pk)
+        if not row.standalone and not books.active_activity_sources(row).exists():
+            books.set_relation(primary, row.anonymous_client, 'recommend', False)
+
+
 @transaction.atomic
 def merge(actor, first, second, choices, version, note):
     services.require_active(actor); note = moderation.reason(note); proposal = plan(first, second)
@@ -176,6 +197,7 @@ def merge(actor, first, second, choices, version, note):
     if secondary.hidden_at and not primary.hidden_at:
         save(primary, hidden_at=secondary.hidden_at)
     save(secondary, merged_into_id=first)
+    merge_public_sources(primary, materialized)
     moderation.corrected(work_id=first); moderation.corrected(work_id=second)
     for row in rows_for(first, second):
         key = (row._meta.db_table, row.pk); after = snapshot(row)
@@ -204,6 +226,9 @@ def undo(actor, pk, note):
         if row is not None and hasattr(row, 'contains_spoilers'):
             stored_after.setdefault('contains_spoilers', False)
             stored_after.setdefault('reason_references', [])
+            stored_after.setdefault('public_source_id', None)
+        if isinstance(row, PublicRecommendation):
+            stored_after.setdefault('standalone', True)
         if row is None or snapshot(row) != stored_after:
             raise services.DomainError('merge_modified', '合并后已有内容变更，不能直接撤销', 409)
     # Clear conditional uniqueness and snapshot references before restoring originals.
@@ -227,7 +252,9 @@ def undo(actor, pk, note):
         model = TABLES[change.table_name]
         if not change.before_data:
             continue
-        values = {f.attname: f.to_python(change.before_data.get(f.attname, False) if f.attname == 'contains_spoilers' else change.before_data.get(f.attname, []) if f.attname == 'reason_references' else change.before_data[f.attname]) for f in model._meta.concrete_fields if not f.primary_key}
+        defaults = {'contains_spoilers': False, 'reason_references': [], 'public_source_id': None, 'standalone': True}
+        values = {f.attname: f.to_python(change.before_data.get(f.attname, defaults.get(f.attname)))
+                  for f in model._meta.concrete_fields if not f.primary_key}
         model.objects.filter(pk=change.record_id).update(**values)
     operation.status='undone'; operation.undone_at=timezone.now(); operation.save(update_fields=['status','undone_at'])
     moderation.corrected(work_id=operation.primary_work_id); moderation.corrected(work_id=operation.merged_work_id)

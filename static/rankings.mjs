@@ -1,6 +1,7 @@
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const params=new URLSearchParams(location.search);
+const requestedBook=/^#book-([0-9a-f]{24})$/.exec(location.hash || '')?.[1];
 let data,year=Number(params.get('year'))||null,category=params.get('category')||'bunko',limit=10;
 limit=Math.max(10,Math.min(100,Math.trunc(Number(params.get('shown')))||10));
 function setUrl(){const p=new URLSearchParams({year:String(year),category});if(limit>10)p.set('shown',String(limit));history.replaceState(null,'',location.pathname+'?'+p);}
@@ -40,10 +41,24 @@ $('load-more').addEventListener('click',()=>{const first=limit;limit+=10;render(
 $('rankings-panel').addEventListener('click',event=>{
  const b=event.target.closest('[data-entry]');if(!b)return;const entry=currentSection().entries[Number(b.dataset.entry)];
  const historyRows=[];for(const y of [...data.years].reverse())for(const s of y.sections)for(const e of s.entries)if(e.japanese===entry.japanese)historyRows.push({year:y.year,section:s.label,rank:e.rankLabel});
- $('work-dialog-content').innerHTML=`<div class="dialog-book">${cover(entry,true)}<div><h2 id="work-title">${esc(entry.title)}</h2><p class="jp-title" lang="ja">${esc(entry.japanese)}</p>${entry.author?`<p class="dialog-author">${esc(entry.author)}</p>`:''}</div></div><h3 class="history-heading">历年上榜记录</h3><ul class="rank-history">${historyRows.map(r=>`<li><span>${r.year} 年</span><span>${esc(r.section)}</span><strong>${esc(r.rank)} 名</strong></li>`).join('')}</ul>`;
+ const workId=/^\/works\/(\d+)\/$/.exec(entry.workUrl || '')?.[1];
+ const target=workId?'w:'+workId:'r:'+entry.workKey;
+ const star=entry.canFavorite===false?'':`<shelf-star data-target="${esc(target)}"></shelf-star>`;
+ $('work-dialog-content').innerHTML=`<div class="dialog-book">${star}${cover(entry,true)}<div><h2 id="work-title">${esc(entry.title)}</h2><p class="jp-title" lang="ja">${esc(entry.japanese)}</p>${entry.author?`<p class="dialog-author">${esc(entry.author)}</p>`:''}</div></div><h3 class="history-heading">历年上榜记录</h3><ul class="rank-history">${historyRows.map(r=>`<li><span>${r.year} 年</span><span>${esc(r.section)}</span><strong>${esc(r.rank)} 名</strong></li>`).join('')}</ul>`;
  $('work-dialog').showModal();
 });
 $('close-dialog').addEventListener('click',()=>$('work-dialog').close());
 $('work-dialog').addEventListener('click',event=>{if(event.target!==$('work-dialog'))return;const box=$('work-dialog').getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)$('work-dialog').close();});
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!$('year-menu').hidden){event.preventDefault();setYearMenu(false,true);}});
-try{const response=await fetch('/api/v1/rankings/');if(!response.ok)throw new Error('data');data=await response.json();if(!data.years.some(y=>y.year===year))year=data.years.at(-1).year;render();document.querySelector('.rankings-page').removeAttribute('data-navigation-loading');document.dispatchEvent(new CustomEvent('booklist:navigation-ready'));}catch{$('rankings-panel').innerHTML='<p class="empty-state">榜单暂时无法读取，请刷新重试。</p>';}
+try{const response=await fetch('/api/v1/rankings/');if(!response.ok)throw new Error('data');data=await response.json();if(!data.years.some(y=>y.year===year))year=data.years.at(-1).year;if(requestedBook){
+ for(const y of [...data.years].reverse()){
+   const s=y.sections.find(section=>section.entries.some(e=>e.workKey===requestedBook));
+   if(s){year=y.year;category=s.id;limit=Math.max(10,s.entries.findIndex(e=>e.workKey===requestedBook)+1);break;}
+ }
+}
+render();
+if(requestedBook){
+ const index=currentSection().entries.findIndex(e=>e.workKey===requestedBook);
+ if(index>=0)$('rankings-panel').querySelector('[data-entry="'+index+'"]')?.click();
+}
+document.querySelector('.rankings-page').removeAttribute('data-navigation-loading');document.dispatchEvent(new CustomEvent('booklist:navigation-ready'));}catch{$('rankings-panel').innerHTML='<p class="empty-state">榜单暂时无法读取，请刷新重试。</p>';}

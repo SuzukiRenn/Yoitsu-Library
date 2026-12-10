@@ -163,13 +163,17 @@ def set_relation(work, client, kind, enabled, origin='plus_one'):
             raise services.DomainError('moderated', '该记录已失效，需管理员处理', 409)
         if kind == 'recommend' and work.review_status == 'clear' and not query.filter(work=work).exists():
             work.public_added_at = timezone.now(); work.save(update_fields=['public_added_at', 'updated_at'])
-        model.objects.create(work=work, anonymous_client=client, **({'origin': origin} if kind == 'recommend' else {}))
+        model.objects.create(work=work, anonymous_client=client,
+            **({'origin': origin, 'standalone': origin != 'activity'} if kind == 'recommend' else {}))
         if kind == 'like':
             from .notifications import work_liked
             work_liked(work, client)
         else:
             from .notifications import co_recommended
             co_recommended(work, client)
+    elif enabled and kind == 'recommend' and origin != 'activity' and not row.standalone:
+        row.standalone = True
+        row.save(update_fields=['standalone', 'updated_at'])
     elif not enabled and row:
         field = 'withdrawn_at' if kind == 'recommend' else 'cancelled_at'
         setattr(row, field, timezone.now())
@@ -180,6 +184,25 @@ def set_relation(work, client, kind, enabled, origin='plus_one'):
         if kind == 'recommend' and not recommendations().filter(work=work).exists():
             from .lifecycle import finish_public_cycle
             finish_public_cycle(work)
+
+
+def active_activity_sources(public):
+    return public.activity_sources.filter(scope='activity', work_id=public.work_id,
+        anonymous_client_id=public.anonymous_client_id, activity__sync_public=True,
+        withdrawn_at__isnull=True, invalidated_at__isnull=True, archived_at__isnull=True,
+        activity_work__archived_at__isnull=True, activity_work__merged_into__isnull=True)
+
+
+def link_activity_source(row, work):
+    set_relation(work, row.anonymous_client, 'recommend', True, origin='activity')
+    row.public_source = recommendations().get(work=work, anonymous_client=row.anonymous_client)
+    row.save(update_fields=['public_source'])
+
+
+def removed_activity_source(row, work):
+    public = recommendations().filter(pk=row.public_source_id).first() if row.public_source_id else None
+    if public and not public.standalone and not active_activity_sources(public).exists():
+        set_relation(work, row.anonymous_client, 'recommend', False)
 
 
 def resolve_submission(data, client=None):

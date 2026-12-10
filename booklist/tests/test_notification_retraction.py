@@ -72,6 +72,7 @@ class NotificationRetractionTests(TestCase):
 
     def test_activity_withdraw_only_retracts_its_scope(self):
         self.recommend('alice', True); self.recommend('bob', True)
+        self.recommend('bob')
         public = Notification.objects.get(event__scope_key='public')
         themed = Notification.objects.get(event__scope_key=f'activity:{self.activity.pk}')
         activities.withdraw(self.activity.pk, self.work.pk, self.people['bob'].principal)
@@ -94,12 +95,24 @@ class NotificationRetractionTests(TestCase):
         self.recommend('alice', True); self.recommend('bob', True)
         client = self.browser('bob')
         for prefix in ['/api/v1/public', f'/api/v1/activities/{self.activity.pk}']:
+            path = f'{prefix}/works/{self.work.pk}/recommend/'
+            payload = {'enabled': False}
+            if prefix == '/api/v1/public':
+                prompt = self.post(client, path, payload)
+                self.assertEqual(prompt.status_code, 409)
+                payload['confirmation'] = prompt.json()['error']['confirmation']['token']
             with patch('booklist.notifications.retract_co_recommendation', side_effect=OperationalError('synthetic')):
-                response = self.post(client, f'{prefix}/works/{self.work.pk}/recommend/', {'enabled': False})
+                response = self.post(client, path, payload)
             self.assertEqual(response.status_code, 503)
         self.assertTrue(books.recommendations().filter(anonymous_client=self.people['bob'].principal).exists())
         self.assertTrue(activities.recs(self.activity.pk).filter(anonymous_client=self.people['bob'].principal).exists())
         self.assertFalse(Notification.objects.filter(retracted_at__isnull=False).exists())
+
+    def test_activity_withdraw_retracts_public_message_when_the_last_source_is_removed(self):
+        self.recommend('alice', True); self.recommend('bob', True)
+        activities.withdraw(self.activity.pk, self.work.pk, self.people['bob'].principal)
+        self.assertEqual(books.recommendations().filter(work=self.work).count(), 1)
+        self.assertEqual(Notification.objects.filter(retracted_at__isnull=False).count(), 2)
 
     def test_polling_retraction_ids_are_private_validated_and_available_after_read(self):
         self.recommend('alice'); self.recommend('bob')

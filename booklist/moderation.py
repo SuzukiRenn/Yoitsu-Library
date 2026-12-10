@@ -62,6 +62,10 @@ def moderate_reason(actor, pk, action, note):
         row.text_hidden_at = timezone.now() if action == 'hide' else None
     row.save(update_fields=['text_hidden_at', 'invalidated_at', 'updated_at'])
     if row.activity_id:
+        if action == 'invalidate':
+            from .notifications import retract_co_recommendation
+            retract_co_recommendation(row.work, row.anonymous_client, row.activity)
+            books.removed_activity_source(row, row.work)
         corrected(activity_id=row.activity_id)
     services.audit(actor, 'reason.'+action, row, before,
         {'hidden': row.text_hidden_at is not None, 'invalidated': row.invalidated_at is not None}, note)
@@ -90,10 +94,11 @@ def release_pending(work, actor, note, target_work=None):
                 anonymous_client=submission.anonymous_client, reason=submission.reason, contains_spoilers=submission.contains_spoilers, reason_references=submission.reason_references)
             Recommendation.objects.filter(pk=rec.pk).update(created_at=submission.created_at, updated_at=submission.created_at)
             created[rec.pk] = 'pending:'+str(submission.pk)
+            if period.sync_public:
+                books.link_activity_source(rec, work)
         has_target_reason = target_work and books.reasons().filter(work=target_work, anonymous_client=submission.anonymous_client).exists()
-        if period.sync_public:
-            books.set_relation(work, submission.anonymous_client, 'recommend', True, origin='activity')
-        if period.sync_public and submission.copy_public_reason and submission.reason and not has_target_reason and not books.reasons().filter(work=work, anonymous_client=submission.anonymous_client).exists():
+        has_public = period.sync_public and books.recommendations().filter(work=work, anonymous_client=submission.anonymous_client).exists()
+        if has_public and submission.copy_public_reason and submission.reason and not has_target_reason and not books.reasons().filter(work=work, anonymous_client=submission.anonymous_client).exists():
             books.set_reason(work, submission.anonymous_client, submission.reason, submission.contains_spoilers, submission.reason_references, reference_source=submission)
         corrected(activity_id=period.pk)
         services.audit(actor, 'pending.activity.approve', submission, after={'work_id': work.pk}, reason=note)

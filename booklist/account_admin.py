@@ -15,9 +15,13 @@ def index(request, data):
     parameters(request, ('page', 'q'))
     offset, size = pagination(request.GET.get('page', '1'), 30)
     query = request.GET.get('q', '').strip()[:100]
-    rows = Account.objects.only('id', 'username', 'display_name', 'is_active', 'created_at').order_by('-id')
+    rows = Account.objects.only('id', 'username', 'display_name', 'email_verified_at', 'is_active', 'created_at').order_by('-id')
     if query:
-        rows = rows.filter(Q(username__icontains=query) | Q(display_name__icontains=query))
+        matches = Q(username__icontains=query) | Q(display_name__icontains=query)
+        number = query[1:]
+        if query.startswith('#') and number.isascii() and number.isdecimal() and len(number) <= 19:
+            matches |= Q(pk=int(number))
+        rows = rows.filter(matches)
     from urllib.parse import urlencode
     link = lambda number: '?' + urlencode({'page': number, 'q': query})
     return page(request, 'booklist/admin/accounts.html', {'accounts': rows[offset:offset+size], 'query': query,

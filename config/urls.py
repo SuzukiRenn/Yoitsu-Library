@@ -1,10 +1,13 @@
 from booklist import reason_likes, activity_export, legal_pages
-from booklist import recent_views, rankings
+from booklist import favorites, recent_views, rankings
 from booklist import feedback, account_views, account_admin, email_views, activity_notices
 from django.urls import path
 from booklist import views, catalog_views, public_views, activity_views, recommend_views, admin_views, metadata_views, cover_cache, live_stats
 
 urlpatterns = [
+    path('account/shelf/', favorites.shelf),
+    path('api/v1/account/favorites/', favorites.state),
+    path('api/v1/account/favorites/save/', favorites.save),
     path('rankings/', rankings.home),
     path('api/v1/rankings/', rankings.listing),
     path('privacy/', legal_pages.information, {'section': 'privacy'}),

@@ -330,6 +330,8 @@ class ScopedContribution(Timestamped):
 
 
 class Recommendation(ScopedContribution):
+    public_source = models.ForeignKey('PublicRecommendation', null=True, on_delete=models.SET_NULL,
+                                      related_name='activity_sources')
     reason = models.TextField(default='')
     contains_spoilers = models.BooleanField(default=False)
     reason_references = models.JSONField(default=list)
@@ -368,6 +370,7 @@ class PublicRecommendation(Timestamped):
     work = models.ForeignKey(Work, on_delete=P)
     anonymous_client = models.ForeignKey(AnonymousClient, on_delete=P)
     origin = models.CharField(max_length=20, default='submit')
+    standalone = models.BooleanField(default=True, db_default=True)
     withdrawn_at = models.DateTimeField(null=True)
     invalidated_at = models.DateTimeField(null=True)
     archived_at = models.DateTimeField(null=True)
@@ -538,4 +541,19 @@ class Feedback(Timestamped):
             models.CheckConstraint(condition=Q(category__in=['metadata', 'content', 'votes', 'other']), name='feedback_category'),
             models.CheckConstraint(condition=Q(status__in=['pending', 'resolved', 'dismissed']), name='feedback_status'),
             models.CheckConstraint(condition=~Q(message='') & Q(message__length__lte=1000), name='feedback_message_limit'),
+        ]
+
+
+class Favorite(models.Model):
+    account = models.ForeignKey(Account, on_delete=models.CASCADE)
+    work = models.ForeignKey(Work, null=True, on_delete=models.CASCADE)
+    ranking_key = models.CharField(max_length=24, default='', blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=(Q(work__isnull=False, ranking_key='') |
+                (Q(work__isnull=True) & ~Q(ranking_key=''))), name='favorite_one_target'),
+            models.UniqueConstraint(fields=('account', 'work'), name='favorite_account_work'),
+            models.UniqueConstraint(fields=('account', 'ranking_key'), condition=~Q(ranking_key=''),
+                                    name='favorite_account_ranking'),
         ]
