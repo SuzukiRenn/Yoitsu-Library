@@ -9,13 +9,34 @@ export function notificationText(item) {
   const action = {reason_like:'赞同了你为', co_recommendation:'也推荐了你推荐的'}[item.kind] || '赞了你推荐的';
   return `${item.actor.display_name} ${action}《${item.work_title}》${item.kind === 'reason_like' ? '写的推荐理由' : ''}`;
 }
+export function friendlyRequestError(error, fallback = '网络连接失败，请稍后重试') {
+  if (error && error.name === 'TypeError') return fallback;
+  const message = String(error?.message || '').trim();
+  if (!message || /^(failed to fetch|load failed|networkerror|fetch failed|the internet connection appears to be offline)/i.test(message)) {
+    return fallback;
+  }
+  return message;
+}
 export async function accountPost(url, payload = {}) {
-  const tokenResponse = await fetch('/api/v1/csrf/', {credentials:'same-origin'});
-  const {csrf_token} = await tokenResponse.json();
-  const response = await fetch(url, {method:'POST', credentials:'same-origin',
-    headers:{'Content-Type':'application/json', 'X-CSRFToken':csrf_token}, body:JSON.stringify(payload)});
-  const data = await response.json();
-  if (!response.ok) throw Error(data.error?.message || '请求失败');
+  let tokenResponse, response, data;
+  try {
+    tokenResponse = await fetch('/api/v1/csrf/', {credentials:'same-origin'});
+  } catch (error) {
+    throw Error(friendlyRequestError(error));
+  }
+  if (!tokenResponse.ok) throw Error('服务暂时不可用，请稍后重试');
+  let csrf_token;
+  try { ({csrf_token} = await tokenResponse.json()); }
+  catch { throw Error('服务返回异常，请稍后重试'); }
+  try {
+    response = await fetch(url, {method:'POST', credentials:'same-origin',
+      headers:{'Content-Type':'application/json', 'X-CSRFToken':csrf_token}, body:JSON.stringify(payload)});
+  } catch (error) {
+    throw Error(friendlyRequestError(error));
+  }
+  try { data = await response.json(); }
+  catch { throw Error(response.ok ? '服务返回异常，请稍后重试' : '服务暂时不可用，请稍后重试'); }
+  if (!response.ok) throw Error(data.error?.message || '请求失败，请稍后重试');
   return data;
 }
 export function renderRecommenders(container, work) {
@@ -28,16 +49,27 @@ export function renderRecommenders(container, work) {
   slot.dataset.people=signature;
   const expanded=Boolean(slot.querySelector('details')?.open);
   slot.replaceChildren();
-  const label = person => person.display_name;
+  const labelNode = person => {
+    if (person.reader_id) {
+      const link = doc.createElement('a');
+      link.className = 'reader-link';
+      link.href = `/readers/${person.reader_id}/`;
+      link.textContent = person.display_name;
+      return link;
+    }
+    return doc.createTextNode(person.display_name);
+  };
   if (!first) return;
-  const p = doc.createElement('p'); p.textContent = `首次推荐：${label(first)}${first.withdrawn ? '（已撤回）' : ''}`; slot.append(p);
+  const p = doc.createElement('p');
+  p.append('首次推荐：', labelNode(first), first.withdrawn ? '（已撤回）' : '');
+  slot.append(p);
   if (work.co_recommenders?.length) {
     const details=doc.createElement('details'), summary=doc.createElement('summary'), ul=doc.createElement('ul');
     details.open=expanded;
     ul.tabIndex=0;
     ul.setAttribute('aria-label','共同推荐者');
     summary.textContent=`共同推荐 · ${work.co_recommenders.length} 人`;
-    for (const person of work.co_recommenders) {const li=doc.createElement('li');li.textContent=label(person);ul.append(li);}
+    for (const person of work.co_recommenders) {const li=doc.createElement('li');li.append(labelNode(person));ul.append(li);}
     details.append(summary,ul);slot.append(details);
   }
 }
@@ -122,7 +154,9 @@ if (typeof document !== 'undefined' && !document.documentElement.hasAttribute('d
   if(more) {
     const load=async append => {
       const query=append && before ? `before=${before}` : `page=${page}`;
-      const response=await fetch(`/api/v1/notifications/?${query}`,{credentials:'same-origin',cache:'no-store'});
+      let response;
+      try { response=await fetch(`/api/v1/notifications/?${query}`,{credentials:'same-origin',cache:'no-store'}); }
+      catch (error) { throw Error(friendlyRequestError(error, '网络连接失败，消息加载未完成')); }
       if(!response.ok)throw Error('消息加载失败，请重试');
       const data=await response.json();
       if(append && data.results.length)document.querySelector('[data-notifications] .empty-state')?.remove();
@@ -148,5 +182,54 @@ if (typeof document !== 'undefined' && !document.documentElement.hasAttribute('d
       finally {more.disabled=false;document.querySelector('[data-notifications]').removeAttribute('data-navigation-loading');document.dispatchEvent(new CustomEvent('booklist:navigation-ready'));}
     })();
     more.addEventListener('click',async()=>{more.disabled=true;page++;try{await load(true);}catch(error){page--;status.textContent=error.message;}finally{more.disabled=false;}});
+  }
+}
+
+if (typeof document !== 'undefined' && !document.documentElement.hasAttribute('data-profile-visibility-installed')) {
+  document.documentElement.setAttribute('data-profile-visibility-installed','');
+  const profileToggle=document.querySelector('[data-profile-public-toggle]');
+  const profileLabel=document.querySelector('[data-profile-visibility-label]');
+  const profileLink=document.querySelector('[data-profile-public-link]');
+  const actionStatus=document.querySelector('#action-status');
+  const readerId=Number(document.body?.dataset.readerId);
+  if(profileToggle && readerId){
+    let statusTimer=null;
+    const showStatus=text=>{
+      if(!actionStatus)return;
+      clearTimeout(statusTimer);
+      actionStatus.textContent=text;
+      if(text)statusTimer=setTimeout(()=>{actionStatus.textContent='';},4000);
+    };
+    const paintProfileToggle=enabled=>{
+      profileToggle.setAttribute('aria-pressed',String(enabled));
+      if(profileLabel)profileLabel.textContent=enabled?'公开主页：已开启':'公开主页：已关闭';
+    };
+    profileToggle.addEventListener('click',async()=>{
+      if(profileToggle.disabled)return;
+      const current=profileToggle.getAttribute('aria-pressed')==='true';
+      const wanted=!current;
+      profileToggle.disabled=true;
+      showStatus('');
+      try{
+        const result=await accountPost('/api/v1/account/profile/visibility/',{account_id:readerId,public_profile:wanted});
+        const enabled=Boolean(result.public_profile);
+        paintProfileToggle(enabled);
+        profileToggle.classList.remove('state-updated');
+        void profileToggle.offsetWidth;
+        profileToggle.classList.add('state-updated');
+        if(profileLink){
+          profileLink.href=result.reader_url;
+          profileLink.hidden=!enabled;
+          if(enabled){
+            profileLink.classList.remove('count-updated');
+            void profileLink.offsetWidth;
+            profileLink.classList.add('count-updated');
+          }
+        }
+      }catch(error){
+        paintProfileToggle(current);
+        showStatus(friendlyRequestError(error));
+      }finally{profileToggle.disabled=false;}
+    });
   }
 }

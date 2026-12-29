@@ -1,0 +1,92 @@
+{% extends 'booklist/base.html' %}
+{% block title %}{% if unavailable == 'hidden' %}该读者已隐藏个人主页{% elif unavailable == 'not_found' %}未找到该读者主页{% else %}{{ reader.display_name }} · 读者主页{% endif %} · {% endblock %}
+{% block feedback_footer %}{% endblock %}
+{% block content %}<section class="account-home reader-profile">
+{% if unavailable %}
+<div class="section-heading">
+  <div><h1>读者主页</h1></div>
+  <div class="notification-actions">
+    <a class="reason-link notification-action" href="/">← 返回书单</a>
+  </div>
+</div>
+<div class="empty-state">
+  <h2>{% if unavailable == 'hidden' %}该读者已隐藏个人主页{% else %}未找到该读者主页{% endif %}</h2>
+  <p class="section-note">{% if unavailable == 'hidden' %}对方当前未对外公开个人主页，暂无法查看其推荐与书架。{% else %}该链接对应的读者主页不存在或已停用。{% endif %}</p>
+</div>
+{% else %}
+<div class="section-heading">
+  <div>
+    <h1>{{ reader.display_name }}</h1>
+    <p class="section-note">读者主页{% if is_owner %}{% if not reader.public_profile %} · 预览模式（尚未公开，仅自己可见）{% else %} · 正在预览他人看到的公开主页{% endif %}{% endif %}</p>
+  </div>
+  <div class="notification-actions">
+    <a class="reason-link notification-action" href="/">← 返回书单</a>
+    {% if is_owner %}<a class="primary notification-action" href="/account/shelf/">管理我的书架</a>{% endif %}
+  </div>
+</div>
+
+<nav class="account-tabs" aria-label="读者主页分类">
+  <a href="/readers/{{ reader.id }}/?tab=recommendations"{% if tab == 'recommendations' %} aria-current="page"{% endif %}>公开推荐 <span>{{ recommended_total }}</span></a>
+  {% if reader.public_shelf %}
+  <a href="/readers/{{ reader.id }}/?tab=shelf"{% if tab == 'shelf' %} aria-current="page"{% endif %}>TA 的书架 <span>{{ shelf_total }}</span></a>
+  {% endif %}
+</nav>
+
+{% if tab == 'shelf' %}
+  {% if shelf_private %}
+  <div class="empty-state">
+    <h2>该读者暂未公开书架</h2>
+    <a class="reason-link" href="/readers/{{ reader.id }}/">查看公开推荐</a>
+  </div>
+  {% else %}
+  <div class="shelf-subtabs" role="navigation" aria-label="书架状态筛选">
+    <a href="/readers/{{ reader.id }}/?tab=shelf"{% if status_filter == 'all' %} aria-current="page"{% endif %}>全部 <span>{{ total_count }}</span></a>
+    <a href="/readers/{{ reader.id }}/?tab=shelf&amp;status=want"{% if status_filter == 'want' %} aria-current="page"{% endif %}>待读 <span>{{ want_count }}</span></a>
+    <a href="/readers/{{ reader.id }}/?tab=shelf&amp;status=reading"{% if status_filter == 'reading' %} aria-current="page"{% endif %}>在读 <span>{{ reading_count }}</span></a>
+    <a href="/readers/{{ reader.id }}/?tab=shelf&amp;status=done"{% if status_filter == 'done' %} aria-current="page"{% endif %}>读完 <span>{{ done_count }}</span></a>
+  </div>
+  <div class="account-work-list">
+  {% for item in entries %}
+  <article class="account-work" data-reader-entry="{{ item.target }}">
+    <a class="book-cover" href="{{ item.url }}" aria-label="{{ item.title }}">{% include 'booklist/cover_image.html' with work=item %}</a>
+    <div class="account-work-info">
+      <a class="book-title" href="{{ item.url }}">{{ item.title }}{% include 'booklist/web_badge.html' with work=item %}</a>
+      {% if item.author %}<p class="book-author">{{ item.author }}</p>{% endif %}
+      <p class="section-note shelf-entry-meta">
+        <span class="shelf-status-pill" data-status="{{ item.status }}">{{ item.status_label }}</span>
+        <span>{% if item.kind == 'ranking' %}历年榜单{% else %}站内目录{% endif %}</span>
+      </p>
+    </div>
+    <a class="reason-link" href="{{ item.url }}">查看作品</a>
+  </article>
+  {% empty %}
+  <div class="empty-state">
+    <h2>{% if status_filter == 'want' %}暂无“待读”的公开条目{% elif status_filter == 'reading' %}暂无“在读”的公开条目{% elif status_filter == 'done' %}暂无“读完”的公开条目{% else %}暂无公开展示的书架条目{% endif %}</h2>
+  </div>
+  {% endfor %}
+  </div>
+  {% include 'booklist/list_pagination.html' %}
+  {% endif %}
+{% else %}
+  <div class="account-work-list">
+  {% for item in contributions %}
+  <article class="account-work">
+    <a class="book-cover" href="{{ item.url }}" aria-label="{{ item.work.title }}">{% include 'booklist/cover_image.html' with work=item.work %}</a>
+    <div class="account-work-info">
+      <a class="book-title" href="{{ item.url }}">{{ item.work.title }}{% include 'booklist/web_badge.html' with work=item.work %}</a>
+      {% if item.work.author %}<p class="book-author">{{ item.work.author }}</p>{% endif %}
+      <p class="section-note">{{ item.scope }} · {{ item.at|date:'Y-m-d H:i' }}</p>
+    </div>
+    <a class="reason-link" href="{{ item.url }}">查看作品</a>
+  </article>
+  {% empty %}
+  <div class="empty-state">
+    <h2>暂无公开推荐</h2>
+    <a class="reason-link" href="/">去看看公共书架</a>
+  </div>
+  {% endfor %}
+  </div>
+  {% include 'booklist/list_pagination.html' %}
+{% endif %}
+{% endif %}
+</section>{% endblock %}

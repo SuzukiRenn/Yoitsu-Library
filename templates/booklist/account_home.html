@@ -2,7 +2,7 @@
 {% block title %}个人主页 · {% endblock %}
 {% block feedback_footer %}{% endblock %}
 {% block content %}<section class="account-home">
-<div class="section-heading"><div><h1>{{ current_account.display_name }}</h1><p class="section-note">个人主页</p></div><div class="notification-actions"><a class="reason-link notification-action" href="/">← 返回书单</a><a class="primary notification-action" href="/account/settings/">修改信息</a></div></div>
+<div class="section-heading"><div><h1>{{ current_account.display_name }}</h1><p class="section-note">个人主页</p></div><div class="notification-actions"><a class="reason-link notification-action" href="/">← 返回书单</a><button type="button" class="reason-link notification-action profile-visibility-toggle" data-profile-public-toggle aria-pressed="{% if public_profile %}true{% else %}false{% endif %}"><span class="profile-visibility-dot" aria-hidden="true"></span><span data-profile-visibility-label>{% if public_profile %}公开主页：已开启{% else %}公开主页：已关闭{% endif %}</span></button><a class="reason-link notification-action" href="{{ reader_url }}" data-profile-public-link{% if not public_profile %} hidden{% endif %}>预览公开主页</a><a class="primary notification-action" href="/account/settings/">修改信息</a></div></div>
 <nav class="account-tabs" aria-label="个人主页分类">
 <a href="?tab=recommendations"{% if tab == 'recommendations' %} aria-current="page"{% endif %}>我的推荐 <span>{{ recommended_total }}</span></a>
 <a href="?tab=likes"{% if tab == 'likes' %} aria-current="page"{% endif %}>最近点赞 <span>{{ liked_total }}</span></a>

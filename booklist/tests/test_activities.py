@@ -69,6 +69,13 @@ class ActivityTests(TestCase):
         self.assertContains(self.client.get('/activities/history/'), '还没有往期活动')
         self.period.status = 'draft'; self.period.started_at = None; self.period.save()
         self.assertContains(self.client.get('/activities/'), '暂无进行中的活动')
+        # When past activities are already listed on /activities/, hide the duplicate archive link.
+        Activity.objects.create(title='已结束期', start_at=self.now-timedelta(days=10),
+            scheduled_end_at=self.now-timedelta(days=9), started_at=self.now-timedelta(days=10),
+            ended_at=self.now-timedelta(days=9), status='ended', created_by=self.admin)
+        with_history = self.client.get('/activities/')
+        self.assertContains(with_history, '已结束期')
+        self.assertNotContains(with_history, '回顾往期活动')
 
     def test_navigation_advances_scheduled_activity_before_selecting_current(self):
         self.period.status = 'scheduled'; self.period.started_at = None; self.period.save()

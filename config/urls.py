@@ -1,13 +1,21 @@
 from booklist import reason_likes, activity_export, legal_pages
-from booklist import favorites, recent_views, rankings
+from booklist import favorites, readers, recent_views, rankings
 from booklist import feedback, account_views, account_admin, email_views, activity_notices
 from django.urls import path
 from booklist import views, catalog_views, public_views, activity_views, recommend_views, admin_views, metadata_views, cover_cache, live_stats
 
 urlpatterns = [
+    path('readers/<int:account_id>/', readers.profile),
     path('account/shelf/', favorites.shelf),
     path('api/v1/account/favorites/', favorites.state),
     path('api/v1/account/favorites/save/', favorites.save),
+    path('api/v1/account/favorites/status/', favorites.update_status),
+    path('api/v1/account/favorites/custom/', favorites.add_custom),
+    path('api/v1/account/favorites/remove/', favorites.remove),
+    path('api/v1/account/favorites/cover/', favorites.upload_cover),
+    path('api/v1/account/favorites/covers/<str:name>', favorites.serve_cover),
+    path('api/v1/account/favorites/visibility/', favorites.visibility),
+    path('api/v1/account/favorites/reorder/', favorites.reorder),
     path('rankings/', rankings.home),
     path('api/v1/rankings/', rankings.listing),
     path('privacy/', legal_pages.information, {'section': 'privacy'}),
@@ -34,6 +42,7 @@ urlpatterns = [
     path('api/v1/account/logout/', account_views.logout),
     path('api/v1/account/me/', account_views.me),
     path('api/v1/account/profile/', account_views.profile),
+    path('api/v1/account/profile/visibility/', account_views.profile_visibility),
     path('api/v1/account/password/', account_views.password),
     path('api/v1/notifications/', account_views.inbox),
     path('api/v1/notifications/unread/', account_views.unread),

@@ -100,6 +100,8 @@ def attribution(query, work_ids):
         account = owners.get(row.anonymous_client_id)
         person = {'display_name': account.display_name if account else '历史匿名推荐者',
             'withdrawn': row.withdrawn_at is not None}
+        if account and account.is_active:
+            person['reader_id'] = account.pk
         firsts.setdefault(row.work_id, (row.anonymous_client_id, person))
         if row.withdrawn_at is None and (row.work_id, row.anonymous_client_id) not in seen:
             seen.add((row.work_id, row.anonymous_client_id))

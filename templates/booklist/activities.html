@@ -4,14 +4,14 @@
 {% block site_location %}<span class="header-current"><span aria-hidden="true">/</span> 主题推荐</span>{% endblock %}
 {% block content %}
 <section class="public-shelf">
-<div class="section-heading activity-index-heading"><h1>{% if archive %}往期活动{% else %}主题推荐{% endif %}</h1>{% if archive %}<a class="primary activity-current-link" href="/activities/">返回当前活动 <span aria-hidden="true">→</span></a>{% else %}<a class="reason-link" href="/activities/history/">回顾往期活动</a>{% endif %}</div>
+<div class="section-heading activity-index-heading"><h1>{% if archive %}往期活动{% else %}主题推荐{% endif %}</h1>{% if archive %}<a class="primary activity-current-link" href="/activities/">{% if current %}返回当前活动{% else %}返回主题推荐{% endif %} <span aria-hidden="true">→</span></a>{% elif not history %}<a class="reason-link" href="/activities/history/">回顾往期活动</a>{% endif %}</div>
 {% if not archive %}
-<h2 class="period-heading">当前活动</h2><div class="period-list">{% for period in current %}{% include 'booklist/period.html' %}{% empty %}<p class="section-note">暂无进行中的活动</p>{% endfor %}</div>
+<h2 class="period-heading">当前活动</h2><div class="period-list">{% for period in current %}{% include 'booklist/period.html' %}{% empty %}<div class="empty-state activity-empty-state"><h3>暂无进行中的活动</h3><p>{% if history %}新一期主题推荐尚未开始，可以先浏览下方往期活动或前往公共书架。{% else %}新一期主题推荐开启后会展示在这里。{% endif %}</p></div>{% endfor %}</div>
 {% if upcoming %}<h2 class="period-heading">待开始</h2><div class="period-list">{% for period in upcoming %}{% include 'booklist/period.html' %}{% endfor %}</div>{% endif %}
 {% endif %}
 {% if archive or history %}
 {% if not archive %}<h2 class="period-heading">往期活动</h2>{% endif %}
-<div class="period-list">{% for period in history %}{% include 'booklist/period.html' %}{% empty %}<p class="section-note">还没有往期活动</p>{% endfor %}</div>
+<div class="period-list">{% for period in history %}{% include 'booklist/period.html' %}{% empty %}<div class="empty-state activity-empty-state"><h3>还没有往期活动</h3></div>{% endfor %}</div>
 {% endif %}
 </section>
 {% endblock %}

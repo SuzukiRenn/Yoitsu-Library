@@ -65,7 +65,8 @@ def work_page(request, data, work_id):
     return_url = shelf_return_url(request.GET.get('from', ''), request.GET.get('activity'))
     from .navigation import safe_return
     source=safe_return(request.GET.get('from',''),'')
-    if source.split('?',1)[0] in ('/notifications/','/account/','/account/shelf/','/rankings/'):
+    source_path = source.split('?',1)[0]
+    if source_path in ('/notifications/','/account/','/account/shelf/','/rankings/') or source_path.startswith('/readers/'):
         return_url=source
     period = activities.get(positive(request.GET['activity'])) if 'activity' in request.GET else None
     if period: activities.advance_due(); period.refresh_from_db()

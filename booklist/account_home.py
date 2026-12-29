@@ -42,7 +42,13 @@ def context(request):
     from .account_activities import periods,context as participation
     from .models import RecentWorkView
     participated=periods(principal)
-    result.update(activities_total=participated.count(),recent_total=RecentWorkView.objects.filter(account=owner).count(),track_recent_views=owner.track_recent_views)
+    result.update(
+        activities_total=participated.count(),
+        recent_total=RecentWorkView.objects.filter(account=owner).count(),
+        track_recent_views=owner.track_recent_views,
+        public_profile=owner.public_profile,
+        reader_url=f'/readers/{owner.pk}/',
+    )
     if tab=='activities':
         result.update(participation(request,principal,participated));return result
     if tab=='recent':

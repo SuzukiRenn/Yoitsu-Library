@@ -51,6 +51,8 @@ class Account(Timestamped):
     qq_email = models.EmailField(null=True, blank=True, unique=True)
     email_verified_at = models.DateTimeField(null=True)
     track_recent_views = models.BooleanField(default=True)
+    public_profile = models.BooleanField(default=False, db_default=False)
+    public_shelf = models.BooleanField(default=False, db_default=False)
     username = models.CharField(max_length=32, unique=True)
     display_name = models.CharField(max_length=40)
     nickname_confirmed_at = models.DateTimeField(null=True)
@@ -545,14 +547,25 @@ class Feedback(Timestamped):
 
 
 class Favorite(models.Model):
+    STATUS_CHOICES = [('want', '待读'), ('reading', '在读'), ('done', '读完')]
     account = models.ForeignKey(Account, on_delete=models.CASCADE)
     work = models.ForeignKey(Work, null=True, on_delete=models.CASCADE)
     ranking_key = models.CharField(max_length=24, default='', blank=True)
+    custom_title = models.CharField(max_length=120, default='', db_default='', blank=True)
+    custom_author = models.CharField(max_length=80, default='', db_default='', blank=True)
+    custom_cover = models.CharField(max_length=40, default='', db_default='', blank=True)
+    status = models.CharField(max_length=10, default='want', db_default='want', choices=STATUS_CHOICES)
+    status_updated_at = models.DateTimeField(null=True, blank=True)
+    position = models.PositiveIntegerField(default=0, db_default=0)
 
     class Meta:
         constraints = [
-            models.CheckConstraint(condition=(Q(work__isnull=False, ranking_key='') |
-                (Q(work__isnull=True) & ~Q(ranking_key=''))), name='favorite_one_target'),
+            models.CheckConstraint(condition=(
+                Q(work__isnull=False, ranking_key='', custom_title='', custom_author='', custom_cover='') |
+                (Q(work__isnull=True, custom_title='', custom_author='', custom_cover='') & ~Q(ranking_key='')) |
+                (Q(work__isnull=True, ranking_key='') & ~Q(custom_title=''))
+            ), name='favorite_one_target'),
+            models.CheckConstraint(condition=Q(status__in=['want', 'reading', 'done']), name='favorite_status'),
             models.UniqueConstraint(fields=('account', 'work'), name='favorite_account_work'),
             models.UniqueConstraint(fields=('account', 'ranking_key'), condition=~Q(ranking_key=''),
                                     name='favorite_account_ranking'),

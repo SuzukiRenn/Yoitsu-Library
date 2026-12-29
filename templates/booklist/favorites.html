@@ -1,23 +1,151 @@
 {% extends 'booklist/base.html' %}
+{% load static %}
 {% block title %}我的书架 · {% endblock %}
-{% block content %}
-<section class="private-shelf">
-  <header class="private-shelf-heading"><h1>我的书架</h1></header>
-  <ul class="private-shelf-list">
-    {% for item in entries %}
-    <li class="private-shelf-item favorite-host">
-      <a class="private-shelf-link" href="{{ item.url }}">
-        <div class="book-cover">{% include 'booklist/cover_image.html' with work=item %}</div>
-        <div><h3>{{ item.title }}</h3>{% if item.author %}<p class="section-note">{{ item.author }}</p>{% endif %}</div>
-      </a>
-      <shelf-star data-target="{{ item.target }}"></shelf-star>
-    </li>
-    {% empty %}<li class="empty-state">书架还是空的。点作品旁的星标，就能在这里找到它。</li>{% endfor %}
-  </ul>
-  {% if paging.has_other_pages %}<nav class="page-links" aria-label="我的书架分页">
-    {% if paging.has_previous %}<a href="?page={{ paging.previous_page_number }}">上一页</a>{% endif %}
-    <span>{{ paging.number }} / {{ paging.paginator.num_pages }}</span>
-    {% if paging.has_next %}<a href="?page={{ paging.next_page_number }}">下一页</a>{% endif %}
-  </nav>{% endif %}
-</section>
-{% endblock %}
+{% block feedback_footer %}{% endblock %}
+{% block scripts %}<script type="module" src="{% static 'shelf-manager.mjs' %}?v=shelf-reading-15"></script>{% endblock %}
+{% block content %}<section class="account-home private-shelf" data-shelf-manager>
+<div class="section-heading">
+  <div><h1>我的书架</h1></div>
+  <div class="notification-actions">
+    <button type="button" class="reason-link notification-action profile-visibility-toggle" data-shelf-public-toggle aria-pressed="{% if public_shelf %}true{% else %}false{% endif %}"><span class="profile-visibility-dot" aria-hidden="true"></span><span data-shelf-visibility-label>{% if public_shelf %}公开书架：已开启{% else %}公开书架：已关闭{% endif %}</span></button>
+    <a class="reason-link notification-action" href="{{ reader_url }}" data-public-profile-link{% if not public_shelf or not public_profile %} hidden{% endif %}>预览公开主页</a>
+    <button type="button" class="primary notification-action" data-shelf-add-open>+ 登记书籍</button>
+  </div>
+</div>
+
+<p class="section-note shelf-profile-closed-note" data-shelf-profile-closed-tip{% if not public_shelf or public_profile %} hidden{% endif %}>个人主页尚未公开，开启后他人才能看到你的书架。<a class="reader-link" href="/account/">前往开启</a></p>
+
+<nav class="account-tabs" aria-label="书架阅读状态筛选">
+  <a href="/account/shelf/"{% if status_filter == 'all' %} aria-current="page"{% endif %}>全部 <span data-shelf-count="all">{{ total_count }}</span></a>
+  <a href="/account/shelf/?status=want"{% if status_filter == 'want' %} aria-current="page"{% endif %}>待读 <span data-shelf-count="want">{{ want_count }}</span></a>
+  <a href="/account/shelf/?status=reading"{% if status_filter == 'reading' %} aria-current="page"{% endif %}>在读 <span data-shelf-count="reading">{{ reading_count }}</span></a>
+  <a href="/account/shelf/?status=done"{% if status_filter == 'done' %} aria-current="page"{% endif %}>读完 <span data-shelf-count="done">{{ done_count }}</span></a>
+</nav>
+
+<div class="account-work-list" data-shelf-items>
+{% for item in entries %}
+<article class="account-work shelf-entry" data-shelf-entry="{{ item.target }}" data-status="{{ item.status }}">
+  <span class="recommend-control shelf-drag-control"><button type="button" class="shelf-drag-handle" data-shelf-drag-handle aria-label="拖动调整《{{ item.title }}》顺序，或按上下方向键移动"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="3.5" r="1.25"/><circle cx="10.5" cy="3.5" r="1.25"/><circle cx="5.5" cy="8" r="1.25"/><circle cx="10.5" cy="8" r="1.25"/><circle cx="5.5" cy="12.5" r="1.25"/><circle cx="10.5" cy="12.5" r="1.25"/></svg></button><span class="control-tooltip" role="tooltip">拖动排序</span></span>
+  {% if item.url %}
+  <a class="book-cover" href="{{ item.url }}" aria-label="{{ item.title }}">{% include 'booklist/cover_image.html' with work=item %}</a>
+  {% else %}
+  <button type="button" class="book-cover shelf-cover-button" data-shelf-cover-edit data-target="{{ item.target }}" data-title="{{ item.title }}" data-cover-url="{{ item.cover_url|default:'' }}" aria-label="更改《{{ item.title }}》封面">
+    {% if item.cover_url %}
+    <img src="{{ item.cover_url }}" alt="{{ item.title }}封面" loading="lazy" decoding="async">
+    {% else %}
+    <span class="shelf-default-cover" aria-hidden="true"><span class="shelf-default-title">{{ item.title }}</span></span>
+    {% endif %}
+    <span class="shelf-cover-badge" aria-hidden="true">换封面</span>
+  </button>
+  {% endif %}
+  <div class="account-work-info">
+    {% if item.url %}
+    <a class="book-title" href="{{ item.url }}">{{ item.title }}{% include 'booklist/web_badge.html' with work=item %}</a>
+    {% else %}
+    <span class="book-title shelf-custom-title">{{ item.title }}</span>
+    {% endif %}
+    {% if item.author %}<p class="book-author">{{ item.author }}</p>{% endif %}
+    <p class="section-note shelf-entry-meta">
+      <span>{% if item.kind == 'custom' %}私人登记 · 仅自己可见{% elif item.kind == 'ranking' %}历年榜单{% else %}站内目录{% endif %}</span>
+    </p>
+  </div>
+  <div class="shelf-entry-actions">
+    <div class="shelf-status-group" role="group" aria-label="阅读状态：{{ item.title }}">
+      <button type="button" data-shelf-status-choice="want" data-target="{{ item.target }}" aria-pressed="{% if item.status == 'want' %}true{% else %}false{% endif %}">待读</button>
+      <button type="button" data-shelf-status-choice="reading" data-target="{{ item.target }}" aria-pressed="{% if item.status == 'reading' %}true{% else %}false{% endif %}">在读</button>
+      <button type="button" data-shelf-status-choice="done" data-target="{{ item.target }}" aria-pressed="{% if item.status == 'done' %}true{% else %}false{% endif %}">读完</button>
+    </div>
+    <button type="button" class="recent-remove" data-shelf-remove data-target="{{ item.target }}" data-title="{{ item.title }}" data-status="{{ item.status }}">移除</button>
+  </div>
+</article>
+{% empty %}
+<div class="empty-state" data-shelf-empty>
+  <h2>{% if status_filter == 'want' %}暂无“待读”书籍{% elif status_filter == 'reading' %}暂无“在读”书籍{% elif status_filter == 'done' %}暂无“读完”书籍{% else %}书架还是空的{% endif %}</h2>
+  <p class="section-note">点任意作品旁的星标，或点右上角「+ 登记书籍」添加。</p>
+</div>
+{% endfor %}
+</div>
+
+{% include 'booklist/list_pagination.html' %}
+
+<dialog id="shelf-add-dialog" class="shelf-add-dialog" aria-labelledby="shelf-add-title">
+  <div class="dialog-heading">
+    <h2 id="shelf-add-title">登记书籍</h2>
+    <button type="button" class="shelf-dialog-close" data-shelf-add-close aria-label="关闭">关闭</button>
+  </div>
+
+  <div class="shelf-initial-bar">
+    <span class="shelf-initial-label" id="shelf-initial-label">初始状态</span>
+    <div class="shelf-status-group shelf-initial-status" role="group" aria-labelledby="shelf-initial-label" data-shelf-initial-group>
+      <button type="button" data-shelf-initial-choice="want" aria-pressed="true">待读</button>
+      <button type="button" data-shelf-initial-choice="reading" aria-pressed="false">在读</button>
+      <button type="button" data-shelf-initial-choice="done" aria-pressed="false">读完</button>
+    </div>
+  </div>
+
+  <div class="shelf-add-section" data-shelf-search-pane>
+    <label for="shelf-catalog-query">搜索站内书库</label>
+    <input id="shelf-catalog-query" type="search" placeholder="输入书名、别名或作者" autocomplete="off" maxlength="120">
+    <p id="shelf-catalog-status" class="section-note" role="status" aria-live="polite"></p>
+    <div id="shelf-catalog-results" class="shelf-candidates" aria-label="站内匹配作品"></div>
+    <div class="shelf-custom-trigger" data-shelf-custom-trigger hidden>
+      <button type="button" class="reason-link" data-shelf-open-custom>没找到这本书？登记为私人条目</button>
+    </div>
+  </div>
+
+  <form class="shelf-custom-form" data-shelf-custom-form hidden>
+    <div class="shelf-custom-head">
+      <h3>登记为私人条目</h3>
+      <button type="button" class="reason-link" data-shelf-back-search>← 返回搜索</button>
+    </div>
+    <p class="section-note">私人条目仅自己可见，不会展示在公开主页。</p>
+    <label for="shelf-custom-title">书名 <span class="field-optional">必填</span></label>
+    <input id="shelf-custom-title" name="title" type="text" required maxlength="120" placeholder="填写书名" autocomplete="off">
+    <label for="shelf-custom-author">作者 <span class="field-optional">选填</span></label>
+    <input id="shelf-custom-author" name="author" type="text" maxlength="80" placeholder="可选填写作者" autocomplete="off">
+    <div class="shelf-cover-picker">
+      <div class="book-cover shelf-cover-preview" data-custom-cover-preview aria-hidden="true">
+        <span class="shelf-default-cover"><span class="shelf-default-title">默认封面</span></span>
+      </div>
+      <div class="shelf-cover-picker-body">
+        <label class="shelf-cover-label" for="shelf-custom-cover-input">封面 <span class="field-optional">选填</span></label>
+        <p class="section-note">支持 JPG / PNG / WebP，原图 ≤ 5 MB，自动裁切为竖版书架封面（≤ 28 KB）。</p>
+        <div class="shelf-cover-picker-actions">
+          <input id="shelf-custom-cover-input" type="file" accept="image/jpeg,image/png,image/webp" hidden data-custom-cover-input>
+          <button type="button" data-custom-cover-choose>选择图片</button>
+          <button type="button" class="recent-remove" data-custom-cover-clear hidden>恢复默认</button>
+        </div>
+      </div>
+    </div>
+    <p class="shelf-form-status" role="status" aria-live="polite" data-shelf-custom-status></p>
+    <div class="form-actions">
+      <button type="button" data-shelf-back-search>取消</button>
+      <button type="submit" class="primary" data-shelf-custom-submit>登记到书架</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="shelf-cover-dialog" class="withdraw-confirm shelf-cover-dialog" aria-labelledby="shelf-cover-title">
+  <div class="dialog-heading">
+    <h2 id="shelf-cover-title">更换封面</h2>
+    <button type="button" class="shelf-dialog-close" data-cover-dialog-close aria-label="关闭">关闭</button>
+  </div>
+  <div class="shelf-cover-dialog-body">
+    <div class="book-cover shelf-cover-dialog-preview" data-cover-dialog-preview aria-hidden="true"></div>
+    <div class="shelf-cover-picker-body">
+      <p class="shelf-cover-book-name" data-cover-dialog-name></p>
+      <p class="section-note">支持 JPG / PNG / WebP，原图 ≤ 5 MB，自动居中裁切为竖版封面（≤ 28 KB）。</p>
+      <div class="shelf-cover-picker-actions">
+        <input id="shelf-edit-cover-input" type="file" accept="image/jpeg,image/png,image/webp" hidden data-cover-dialog-input>
+        <button type="button" data-cover-dialog-choose>选择图片</button>
+        <button type="button" class="recent-remove" data-cover-dialog-reset hidden>恢复默认封面</button>
+      </div>
+    </div>
+  </div>
+  <p class="shelf-form-status" role="status" aria-live="polite" data-cover-dialog-status></p>
+  <div class="form-actions">
+    <button type="button" data-cover-dialog-close>取消</button>
+    <button type="button" class="primary" data-cover-dialog-save disabled>保存封面</button>
+  </div>
+</dialog>
+</section>{% endblock %}

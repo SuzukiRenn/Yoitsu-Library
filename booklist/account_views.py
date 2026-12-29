@@ -83,6 +83,17 @@ def profile(request, data):
     return JsonResponse({'account': accounts.public(account)})
 
 
+@endpoint('POST', fields={'account_id': int, 'public_profile': bool})
+@transaction.atomic
+def profile_visibility(request, data):
+    from .recent_views import require_owner
+    owner = require_owner(request, data)
+    services.rate_limit('account_profile_visibility', str(owner.pk), 30, 300)
+    public_profile = data['public_profile']
+    Account.objects.filter(pk=owner.pk).update(public_profile=public_profile, updated_at=timezone.now())
+    return JsonResponse({'public_profile': public_profile, 'reader_url': f'/readers/{owner.pk}/'})
+
+
 @endpoint('POST', fields=('current_password', 'new_password'))
 def password(request, data):
     account = accounts.require(request)
