@@ -225,13 +225,32 @@ if (root && owner) {
     container.replaceChildren(img);
   };
 
-  const prepareCoverFile = async file => {
-    if (!file) return null;
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      throw new Error('仅支持 JPG、PNG 或 WebP 格式的图片');
-    }
-    if (file.size > MAX_SOURCE_BYTES) {
-      throw new Error('原图超过 5 MB，请换一张小一点的图片');
+  const renderPreviewCanvas = (container, sourceCanvas) => {
+    const copy = document.createElement('canvas');
+    copy.width = sourceCanvas.width;
+    copy.height = sourceCanvas.height;
+    copy.getContext('2d').drawImage(sourceCanvas, 0, 0);
+    container.replaceChildren(copy);
+  };
+
+  const detectImageMime = file => {
+    const raw = (file.type || '').toLowerCase();
+    if (['image/jpeg', 'image/png', 'image/webp'].includes(raw)) return raw;
+    const name = (file.name || '').toLowerCase();
+    if (/\.jpe?g$/.test(name)) return 'image/jpeg';
+    if (/\.png$/.test(name)) return 'image/png';
+    if (/\.webp$/.test(name)) return 'image/webp';
+    return '';
+  };
+
+  const decodeImageFile = async file => {
+    if (typeof createImageBitmap === 'function') {
+      try {
+        const bitmap = await createImageBitmap(file);
+        return {source: bitmap, width: bitmap.width, height: bitmap.height, close: () => bitmap.close?.()};
+      } catch {
+        // Fall through to Image decoding below if bitmap decoding fails on a specific file.
+      }
     }
     const objectUrl = URL.createObjectURL(file);
     try {
@@ -241,46 +260,70 @@ if (root && owner) {
         el.onerror = () => reject(new Error('无法读取这张图片，请换一张重试'));
         el.src = objectUrl;
       });
-      if (img.naturalWidth < 40 || img.naturalHeight < 40) {
+      return {source: img, width: img.naturalWidth, height: img.naturalHeight, close: () => URL.revokeObjectURL(objectUrl)};
+    } catch (error) {
+      URL.revokeObjectURL(objectUrl);
+      throw error;
+    }
+  };
+
+  const drawCroppedCover = (source, srcW, srcH, targetW, targetH) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#f7f6ef';
+    ctx.fillRect(0, 0, targetW, targetH);
+    const srcRatio = srcW / srcH;
+    const dstRatio = targetW / targetH;
+    let sx = 0, sy = 0, sw = srcW, sh = srcH;
+    if (srcRatio > dstRatio) {
+      sw = srcH * dstRatio;
+      sx = (srcW - sw) / 2;
+    } else {
+      sh = srcW / dstRatio;
+      sy = (srcH - sh) / 2;
+    }
+    ctx.drawImage(source, sx, sy, sw, sh, 0, 0, targetW, targetH);
+    return canvas;
+  };
+
+  const prepareCoverFile = async file => {
+    if (!file) return null;
+    const mime = detectImageMime(file);
+    if (!mime) {
+      throw new Error('仅支持 JPG、PNG 或 WebP 格式的图片');
+    }
+    if (file.size > MAX_SOURCE_BYTES) {
+      throw new Error('原图超过 5 MB，请换一张小一点的图片');
+    }
+    const decoded = await decodeImageFile(file);
+    try {
+      if (decoded.width < 40 || decoded.height < 40) {
         throw new Error('图片分辨率过小（需至少 40×40 像素）');
       }
-      // Keep small, already-bounded JPG/PNG files untouched if close to vertical ratio.
-      if ((file.type === 'image/jpeg' || file.type === 'image/png')
+      // Keep small, already-bounded JPG/PNG files untouched while rendering a CSP-safe canvas preview.
+      if ((mime === 'image/jpeg' || mime === 'image/png')
           && file.size <= MAX_UPLOAD_BYTES
-          && img.naturalWidth <= 800 && img.naturalHeight <= 800) {
-        return {blob: file, ext: file.type === 'image/png' ? 'png' : 'jpg', previewUrl: URL.createObjectURL(file)};
+          && decoded.width <= 800 && decoded.height <= 800) {
+        const previewCanvas = drawCroppedCover(decoded.source, decoded.width, decoded.height, 200, 286);
+        return {blob: file, ext: mime === 'image/png' ? 'png' : 'jpg', previewCanvas};
       }
       // Center-crop to vertical bunko aspect (200x286) and compress under 28 KB.
       const presets = [[200, 286], [160, 228], [130, 186]];
       const qualities = [0.86, 0.78, 0.68, 0.58, 0.48, 0.38];
       for (const [targetW, targetH] of presets) {
-        const canvas = document.createElement('canvas');
-        canvas.width = targetW;
-        canvas.height = targetH;
-        const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#f7f6ef';
-        ctx.fillRect(0, 0, targetW, targetH);
-        const srcRatio = img.naturalWidth / img.naturalHeight;
-        const dstRatio = targetW / targetH;
-        let sx = 0, sy = 0, sw = img.naturalWidth, sh = img.naturalHeight;
-        if (srcRatio > dstRatio) {
-          sw = img.naturalHeight * dstRatio;
-          sx = (img.naturalWidth - sw) / 2;
-        } else {
-          sh = img.naturalWidth / dstRatio;
-          sy = (img.naturalHeight - sh) / 2;
-        }
-        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetW, targetH);
+        const canvas = drawCroppedCover(decoded.source, decoded.width, decoded.height, targetW, targetH);
         for (const quality of qualities) {
           const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
           if (blob && blob.size <= MAX_UPLOAD_BYTES) {
-            return {blob, ext: 'jpg', previewUrl: URL.createObjectURL(blob)};
+            return {blob, ext: 'jpg', previewCanvas: canvas};
           }
         }
       }
       throw new Error('图片内容过于复杂，无法压缩到 28 KB 以内，请换一张图片');
     } finally {
-      URL.revokeObjectURL(objectUrl);
+      decoded.close?.();
     }
   };
 
@@ -317,7 +360,6 @@ if (root && owner) {
 
   let pendingCustomCover = null;
   const resetCustomCover = () => {
-    if (pendingCustomCover?.previewUrl) URL.revokeObjectURL(pendingCustomCover.previewUrl);
     pendingCustomCover = null;
     if (customCoverInput) customCoverInput.value = '';
     if (customCoverClear) customCoverClear.hidden = true;
@@ -337,9 +379,8 @@ if (root && owner) {
     if (customStatus) customStatus.textContent = '';
     try {
       const prepared = await prepareCoverFile(file);
-      if (pendingCustomCover?.previewUrl) URL.revokeObjectURL(pendingCustomCover.previewUrl);
       pendingCustomCover = prepared;
-      if (customCoverPreview) renderPreviewImage(customCoverPreview, prepared.previewUrl);
+      if (customCoverPreview) renderPreviewCanvas(customCoverPreview, prepared.previewCanvas);
       if (customCoverClear) customCoverClear.hidden = false;
     } catch (error) {
       customCoverInput.value = '';
@@ -578,7 +619,6 @@ if (root && owner) {
   let editingPrepared = null;
 
   const closeCoverDialog = () => {
-    if (editingPrepared?.previewUrl) URL.revokeObjectURL(editingPrepared.previewUrl);
     editingPrepared = null;
     if (coverInput) coverInput.value = '';
     if (coverDialog?.open) coverDialog.close();
@@ -615,7 +655,6 @@ if (root && owner) {
       const btn = event.target.closest('[data-shelf-cover-edit]');
       if (!btn) return;
       editingCoverBtn = btn;
-      if (editingPrepared?.previewUrl) URL.revokeObjectURL(editingPrepared.previewUrl);
       editingPrepared = null;
       if (coverInput) coverInput.value = '';
       if (coverStatusEl) coverStatusEl.textContent = '';
@@ -649,9 +688,8 @@ if (root && owner) {
       if (coverStatusEl) coverStatusEl.textContent = '';
       try {
         const prepared = await prepareCoverFile(file);
-        if (editingPrepared?.previewUrl) URL.revokeObjectURL(editingPrepared.previewUrl);
         editingPrepared = prepared;
-        renderPreviewImage(coverPreview, prepared.previewUrl);
+        renderPreviewCanvas(coverPreview, prepared.previewCanvas);
         if (coverSaveBtn) coverSaveBtn.disabled = false;
       } catch (error) {
         coverInput.value = '';

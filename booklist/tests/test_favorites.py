@@ -363,7 +363,9 @@ class FavoritesTests(TestCase):
         cover_name = cover_url.rsplit('/', 1)[-1]
         cover_path = favorites.private_cover_root() / cover_name
         self.assertTrue(cover_path.is_file())
-        self.assertContains(self.client.get('/account/shelf/'), cover_url)
+        shelf_page = self.client.get('/account/shelf/')
+        self.assertIn("img-src 'self' https: blob:", shelf_page['Content-Security-Policy'])
+        self.assertContains(shelf_page, cover_url)
 
         owner_get = self.client.get(cover_url)
         self.assertEqual(owner_get.status_code, 200)

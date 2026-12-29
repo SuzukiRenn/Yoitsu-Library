@@ -470,4 +470,8 @@ def shelf(request, data):
         'public_profile': owner.public_profile,
         'reader_url': f'/readers/{owner.pk}/',
     })
-    return page(request, 'booklist/favorites.html', context)
+    response = page(request, 'booklist/favorites.html', context)
+    response['Content-Security-Policy'] = response['Content-Security-Policy'].replace(
+        "img-src 'self' https:", "img-src 'self' https: blob:",
+    )
+    return response

@@ -365,7 +365,9 @@ html[data-motion="reduce"] .profile-visibility-toggle.state-updated { animation:
   border-radius:4px;
 }
 .shelf-cover-preview > img,
-.shelf-cover-dialog-preview > img {
+.shelf-cover-preview > canvas,
+.shelf-cover-dialog-preview > img,
+.shelf-cover-dialog-preview > canvas {
   display:block;
   width:100%;
   height:100%;
