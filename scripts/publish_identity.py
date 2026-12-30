@@ -9,6 +9,8 @@ import shlex
 import subprocess
 import sys
 import tarfile
+import threading
+import time
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -85,10 +87,49 @@ def main():
     command = ['ssh', '-o', 'ConnectTimeout=20', '-o', 'ConnectionAttempts=3', '-o', 'StrictHostKeyChecking=yes',
                '-o', 'ForwardAgent=no', '-o', 'ClearAllForwardings=yes', '-o', 'ServerAliveInterval=20',
                '-o', 'ServerAliveCountMax=3', '-T', 'root@' + args.server_host, remote]
-    print('正在通过单次 SSH 连接上传更新包并执行服务器验证与切换（全程只需输入 1 次 SSH 密码）...', flush=True)
+    packet_path = folder / 'packet.tar'
+    total_bytes = packet_path.stat().st_size
+    total_mb = total_bytes / (1024 * 1024)
+    print(f'正在通过单次 SSH 连接上传更新包（{total_mb:.1f} MB）并执行服务器验证与切换，全程只需输入 1 次 SSH 密码...', flush=True)
     # Authentication prompts belong to the user's SSH console; no password is read here.
-    with (folder / 'packet.tar').open('rb') as packet, (folder / 'deploy.log').open('w', encoding='utf-8') as log:
-        process = subprocess.Popen(command, stdin=packet, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    with (folder / 'deploy.log').open('w', encoding='utf-8') as log:
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+        def stream_packet():
+            sent = 0
+            last_report = 0.0
+            started = None
+            announced = False
+            try:
+                with packet_path.open('rb') as packet:
+                    while chunk := packet.read(65536):
+                        process.stdin.write(chunk)
+                        process.stdin.flush()
+                        sent += len(chunk)
+                        if sent < 262144 and sent < total_bytes:
+                            continue
+                        now = time.monotonic()
+                        if started is None:
+                            started = now
+                        if not announced or now - last_report >= 1.5 or sent == total_bytes:
+                            pct = (sent * 100.0) / total_bytes if total_bytes else 100.0
+                            elapsed = max(0.1, now - started)
+                            speed_kb = (sent / 1024.0) / elapsed
+                            prefix = '\n' if not announced else '\r'
+                            print(f'{prefix}上传进度：{sent / (1024 * 1024):.1f} / {total_mb:.1f} MB ({pct:.0f}%, {speed_kb:.0f} KB/s)', end='', flush=True)
+                            announced = True
+                            last_report = now
+                print('\n上传完成，等待服务器校验包并开始离线构建与测试...', flush=True)
+            except OSError:
+                pass
+            finally:
+                try:
+                    process.stdin.close()
+                except OSError:
+                    pass
+
+        feeder = threading.Thread(target=stream_packet, daemon=True)
+        feeder.start()
         server_receipt = None
         decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
         pending = ''
@@ -101,6 +142,7 @@ def main():
                 line, pending = pending.split('\n', 1)
                 if line.startswith('IDENTITY_DEPLOY_SUCCESS '):
                     server_receipt = json.loads(line.split(' ', 1)[1])
+        feeder.join(timeout=5)
         code = process.wait()
     if code:
         raise SystemExit('Deployment stopped. Inspect ' + str(folder / 'deploy.log') + '; do not restore old data blindly.')
