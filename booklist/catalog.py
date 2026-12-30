@@ -11,7 +11,8 @@ from .services import DomainError
 from .editions import edition_info
 from .text import normalize, WHITESPACE
 
-MAX_TERMS = 20000
+MAX_TERMS = 60000
+MAX_OFFSET = 20000
 FUZZY_POOL = 200
 
 
@@ -151,7 +152,7 @@ def terms():
 def search(query, limit=10, offset=0):
     query = normalize(query, 'title', required=True)
     key = search_key(query)
-    if not key or type(limit) is not int or not 1 <= limit <= 20 or type(offset) is not int or not 0 <= offset <= MAX_TERMS:
+    if not key or type(limit) is not int or not 1 <= limit <= 20 or type(offset) is not int or not 0 <= offset <= MAX_OFFSET:
         raise ValidationError('查询或候选数量无效')
     candidates = terms()
     exact = [(work, (0 if kind == 'title' else 1, -1.0, work), 'exact_'+kind)

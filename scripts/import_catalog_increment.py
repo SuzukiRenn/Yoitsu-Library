@@ -14,15 +14,22 @@ def import_increment(manifest, sha256, output_dir, *, apply=False):
     assert hashlib.sha256(payload).hexdigest() == sha256, 'Manifest checksum mismatch'
     doc = json.loads(payload)
     rows = doc['works']
-    assert doc['format'] == 1 and len(rows) == doc['count'] and 0 < len(rows) <= 6000
-    assert len({r['source_metadata']['bili_id'] for r in rows}) == len(rows)
+    assert doc['format'] == 1 and len(rows) == doc['count'] and 0 < len(rows) <= 8000
+    provider_id_keys = {'bilinovel': 'bili_id', 'novelia': 'novelia_id'}
     allowed = {'original_submitted_title', 'title_override', 'title_overridden',
                'author_override', 'author_overridden', 'description_override',
                'description_overridden', 'cover_url_override', 'cover_url_overridden'}
     excluded = {'kakuyomu','syosetu','other','novelpia','游戏剧本','seednovel','webnovel','pixiv','日本轻小说','病矫'}
+    seen_identities = set()
     for r in rows:
         assert set(r['fields']) == allowed
-        assert r['source_metadata']['source_provider'] == 'bilinovel'
+        provider = r['source_metadata'].get('source_provider')
+        assert provider in provider_id_keys, 'Unsupported source_provider'
+        pid = r['source_metadata'].get(provider_id_keys[provider])
+        assert pid not in (None, ''), 'Missing provider source ID'
+        ident = (provider, pid)
+        assert ident not in seen_identities, 'Duplicate provider source ID in manifest'
+        seen_identities.add(ident)
         assert r['source_metadata']['edition'] in ('web','book','other')
         assert not set(r['tags']) & excluded
         assert set(r['tags']) == set(r['source_metadata']['approved_tags'])
@@ -35,7 +42,9 @@ def import_increment(manifest, sha256, output_dir, *, apply=False):
         return ' '.join(unicodedata.normalize('NFKC', s).split())
 
     def existing(row):
-        found = list(Work.objects.filter(source_metadata__bili_id=row['source_metadata']['bili_id']))
+        provider = row['source_metadata']['source_provider']
+        id_key = provider_id_keys[provider]
+        found = list(Work.objects.filter(**{f'source_metadata__{id_key}': row['source_metadata'][id_key]}))
         assert len(found) <= 1, 'Duplicate source ID already exists'
         if found:
             w = found[0]
@@ -66,21 +75,23 @@ def import_increment(manifest, sha256, output_dir, *, apply=False):
         for r in rows:
             if existing(r):
                 continue
+            provider = r['source_metadata']['source_provider']
+            id_key = provider_id_keys[provider]
             w = Work.objects.create(**r['fields'],source_metadata=r['source_metadata'])
             for alias in r['aliases']:
                 WorkAlias.objects.create(work=w,**alias)
             for name in r['tags']:
-                found = [t for t in Tag.objects.all() if norm(t.name) == norm(name)]
+                found = [t for t in Tag.objects.filter(is_active=True, merged_into__isnull=True) if norm(t.name).casefold() == norm(name).casefold()]
                 if not found:
                     tag = Tag.objects.create(name=name, normalized_name=norm(name))
                     new_tags.append(tag.pk)
                 else:
                     assert len(found) == 1 and found[0].is_active and found[0].merged_into_id is None, 'Ambiguous/inactive tag'
                     tag = found[0]
-                src,_ = TagSource.objects.get_or_create(source_key='bilinovel:'+norm(name), defaults={'tag':tag,'original_name':name})
+                src,_ = TagSource.objects.get_or_create(source_key=f'{provider}:'+norm(name), defaults={'tag':tag,'original_name':name})
                 assert src.tag_id == tag.pk
                 WorkTag.objects.create(work=w,tag=tag,source_type='source')
-            created.append({'bili_id':r['source_metadata']['bili_id'],'work_id':w.pk})
+            created.append({id_key:r['source_metadata'][id_key],'source_provider':provider,'work_id':w.pk})
         with connection.cursor() as c:
             for t,(limit,digest) in snapshots.items():
                 c.execute(f'SELECT * FROM "{t}" WHERE rowid<=%s ORDER BY rowid',[limit])

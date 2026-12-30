@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "共享书单 · Novelia 文库目录助手",
+  "version": "0.2.2",
+  "minimum_chrome_version": "120",
+  "description": "在用户打开的 Novelia 文库页限速读取目录卡片或详情元数据（仅书目信息，不读正文）。",
+  "permissions": ["activeTab", "scripting", "storage", "unlimitedStorage", "alarms", "downloads"],
+  "host_permissions": ["https://n.novelia.cc/*"],
+  "background": {"service_worker": "background.mjs", "type": "module"},
+  "action": {"default_popup": "popup.html", "default_title": "Novelia 文库目录助手"}
+}

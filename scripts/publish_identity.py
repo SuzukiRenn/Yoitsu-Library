@@ -82,9 +82,10 @@ def main():
             raise RuntimeError('Local release packet changed')
     bootstrap = (folder / 'bootstrap.py').read_text(encoding='utf-8-sig')
     remote = 'python3 -c ' + shlex.quote(bootstrap) + ' ' + shlex.quote(manifest['release']) + ' ' + shlex.quote(manifest['packet_sha256'])
-    command = ['ssh', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=yes',
-               '-o', 'ForwardAgent=no', '-o', 'ClearAllForwardings=yes', '-o', 'ServerAliveInterval=30',
+    command = ['ssh', '-o', 'ConnectTimeout=20', '-o', 'ConnectionAttempts=3', '-o', 'StrictHostKeyChecking=yes',
+               '-o', 'ForwardAgent=no', '-o', 'ClearAllForwardings=yes', '-o', 'ServerAliveInterval=20',
                '-o', 'ServerAliveCountMax=3', '-T', 'root@' + args.server_host, remote]
+    print('正在通过单次 SSH 连接上传更新包并执行服务器验证与切换（全程只需输入 1 次 SSH 密码）...', flush=True)
     # Authentication prompts belong to the user's SSH console; no password is read here.
     with (folder / 'packet.tar').open('rb') as packet, (folder / 'deploy.log').open('w', encoding='utf-8') as log:
         process = subprocess.Popen(command, stdin=packet, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

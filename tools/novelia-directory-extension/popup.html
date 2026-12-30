@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Novelia 文库目录助手</title><link rel="stylesheet" href="popup.css"></head>
+<body>
+  <h1>Novelia 文库目录助手</h1>
+  <p class="muted">仅读取公开书目信息，不碰小说正文</p>
+
+  <nav class="tabs" role="tablist" aria-label="采集模式">
+    <button type="button" id="tab-list" role="tab" aria-selected="true">1. 抓目录</button>
+    <button type="button" id="tab-detail" role="tab" aria-selected="false">2. 抓详情</button>
+  </nav>
+
+  <div id="pane-list">
+    <label class="toggle-option"><input id="list-continuous" type="checkbox"><span>连续抓取（直到末页或手动/自动暂停）</span></label>
+    <label class="toggle-option"><input id="list-auto-export" type="checkbox" checked><span>完成或暂停时自动导出 JSON</span></label>
+    <div class="settings">
+      <label>本轮页数<input id="pages" type="number" min="1" max="20" value="20"></label>
+      <label>翻页间隔（秒）<input id="interval" type="number" min="5" max="300" value="5"></label>
+    </div>
+    <section aria-live="polite">
+      <strong id="status">正在读取状态…</strong>
+      <p id="counts">0 页 · 0 部作品</p>
+      <p id="meta" class="muted"></p>
+      <p id="reason"></p>
+    </section>
+    <div class="actions">
+      <button id="start">开始新一轮</button>
+      <button id="pause" class="secondary">暂停</button>
+      <button id="resume" class="secondary">继续</button>
+      <button id="export" class="secondary">导出目录 JSON</button>
+    </div>
+  </div>
+
+  <div id="pane-detail" hidden>
+    <div class="import-bar">
+      <input id="detail-file" type="file" accept="application/json,.json" hidden>
+      <button type="button" id="detail-import" class="secondary">导入待抓清单 JSON</button>
+      <span id="detail-queue-info" class="muted">未导入清单</span>
+    </div>
+    <label class="toggle-option"><input id="detail-continuous" type="checkbox"><span>连续抓取（直到清单结束或手动/自动暂停）</span></label>
+    <label class="toggle-option"><input id="detail-auto-export" type="checkbox" checked><span>完成或暂停时自动导出 JSON</span></label>
+    <div class="settings">
+      <label>本批本数<input id="detail-batch" type="number" min="1" max="50" value="20"></label>
+      <label>间隔（秒）<input id="detail-interval" type="number" min="5" max="300" value="5"></label>
+    </div>
+    <section aria-live="polite">
+      <strong id="detail-status">等待导入清单</strong>
+      <p id="detail-counts">进度 0 / 0 · 已抓 0 本</p>
+      <p id="detail-reason"></p>
+    </section>
+    <div class="actions">
+      <button id="detail-start">开始抓本批</button>
+      <button id="detail-pause" class="secondary">暂停</button>
+      <button id="detail-resume" class="secondary">继续</button>
+      <button id="detail-export" class="secondary">导出详情 JSON</button>
+    </div>
+  </div>
+
+  <p id="error" role="alert"></p>
+  <p class="muted">仅操作启动时的 n.novelia.cc 标签页；遇登录、验证或超时会自动暂停，关闭弹窗不影响运行。</p>
+  <script type="module" src="popup.mjs"></script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 """Deploy a committed identity release into its own private server instance."""
 import argparse
 import fcntl
+import hashlib
 import ipaddress
 import json
 import os
@@ -110,10 +111,66 @@ def main():
         run('openssl', 'x509', '-in', TLS + '/fullchain.pem', '-noout', '-checkhost', DOMAIN)
         run('openssl', 'x509', '-in', TLS + '/fullchain.pem', '-noout', '-checkend', '1209600')
         print('PHASE build_identity_and_run_linux_regression', flush=True)
-        run('docker', 'build', '--label', 'org.opencontainers.image.revision=' + release, '--target', 'runtime', '-t', 'shared-booklist-identity:' + release,
-            '-f', 'deploy/Dockerfile', '.', timeout=7200)
-        run('docker', 'build', '--target', 'verification', '-t', 'shared-booklist-identity-verify:' + release,
-            '-f', 'deploy/Dockerfile', '.', timeout=3600)
+        offline_base = None
+        if args.update_only and (STATE / 'release.txt').is_file():
+            prev_release = (STATE / 'release.txt').read_text().strip()
+            prev_checkout = ROOT / 'releases' / prev_release
+            base_inputs = ('deploy/Dockerfile', 'requirements/runtime.lock', 'requirements/production-linux-amd64-cp314.lock')
+            if (prev_checkout.is_dir()
+                    and all((prev_checkout / rel).is_file() and (checkout / rel).is_file()
+                            and hashlib.sha256((prev_checkout / rel).read_bytes()).digest()
+                            == hashlib.sha256((checkout / rel).read_bytes()).digest()
+                            for rel in base_inputs)):
+                candidate_base = 'shared-booklist-identity:' + prev_release
+                if subprocess.run(['docker', 'image', 'inspect', candidate_base], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+                    offline_base = candidate_base
+        if offline_base:
+            print('PHASE offline_base_reuse ' + offline_base, flush=True)
+            runtime_dockerfile = (
+                f'FROM {offline_base}\n'
+                'USER 0:0\n'
+                'RUN rm -rf /app && mkdir -p /app\n'
+                'WORKDIR /app\n'
+                'COPY . /app\n'
+                'RUN rm -rf /app/.git \\\n'
+                ' && python -c "import sqlite3; assert sqlite3.sqlite_version == \'3.53.2\', sqlite3.sqlite_version" \\\n'
+                ' && chmod -R a+rX /app \\\n'
+                ' && BOOKLIST_ENV=development BOOKLIST_DATA_DIR=/tmp/static-build python manage.py collectstatic --noinput\n'
+                'USER 10001:10001\n'
+                f'LABEL org.opencontainers.image.revision={release}\n'
+            )
+            subprocess.run(['docker', 'build', '--network=none', '--pull=false',
+                            '-t', 'shared-booklist-identity:' + release, '-f', '-', '.'],
+                           input=runtime_dockerfile, text=True, check=True, timeout=600)
+            verify_candidates = run('docker', 'images', '--format', '{{.Repository}}:{{.Tag}}',
+                                    'shared-booklist-identity-verify', capture=True).splitlines()
+            verify_base = 'shared-booklist-identity-verify:' + prev_release
+            if verify_base not in verify_candidates:
+                verify_base = next((img for img in verify_candidates if not img.endswith(':<none>')), '')
+            if verify_base:
+                verify_dockerfile = (
+                    f'FROM {verify_base}\n'
+                    'USER 0:0\n'
+                    'RUN rm -rf /app && mkdir -p /app\n'
+                    f'COPY --from=shared-booklist-identity:{release} /usr/local /usr/local\n'
+                    f'COPY --from=shared-booklist-identity:{release} /opt/sqlite /opt/sqlite\n'
+                    f'COPY --from=shared-booklist-identity:{release} /app /app\n'
+                    'WORKDIR /app\n'
+                    'USER 10001:10001\n'
+                    'ENV BOOKLIST_ENV=test BOOKLIST_DATA_DIR=/tmp/verification BOOKLIST_LEGACY_TESTS=1\n'
+                    'CMD ["python", "manage.py", "test", "booklist.tests", "--noinput"]\n'
+                )
+                subprocess.run(['docker', 'build', '--network=none', '--pull=false',
+                                '-t', 'shared-booklist-identity-verify:' + release, '-f', '-', '.'],
+                               input=verify_dockerfile, text=True, check=True, timeout=600)
+            else:
+                run('docker', 'build', '--target', 'verification', '-t', 'shared-booklist-identity-verify:' + release,
+                    '-f', 'deploy/Dockerfile', '.', timeout=3600)
+        else:
+            run('docker', 'build', '--label', 'org.opencontainers.image.revision=' + release, '--target', 'runtime', '-t', 'shared-booklist-identity:' + release,
+                '-f', 'deploy/Dockerfile', '.', timeout=7200)
+            run('docker', 'build', '--target', 'verification', '-t', 'shared-booklist-identity-verify:' + release,
+                '-f', 'deploy/Dockerfile', '.', timeout=3600)
         verify = ['docker', 'run', '--rm', '--network', 'none', '--memory', '512m', '--cpus', '1',
                   '--read-only', '--tmpfs', '/tmp:size=128m', '--tmpfs', '/app/.runtime:size=32m,uid=10001,gid=10001,mode=0700',
                   'shared-booklist-identity-verify:' + release]
@@ -238,7 +295,8 @@ def main():
             (STATE / 'anonymous-containers.json').write_text(json.dumps(anonymous_before, indent=2))
             receipt = {'success': True, 'release': release, 'bind': '127.0.0.1:' + str(PORT),
                        'public_access': False, 'tls_system_ca_verified': True, 'anonymous_services_modified': False,
-                       'previous_release': old_release, 'update_only': args.update_only, 'preexisting_data_preserved': preserved is not None,
+                       'previous_release': old_release, 'update_only': args.update_only, 'offline_base_reuse': offline_base,
+                       'preexisting_data_preserved': preserved is not None,
                        'catalog_increment': increment_receipt,'rankings_catalog':rankings_receipt}
             (STATE / 'receipt.json').write_text(json.dumps(receipt, indent=2))
             (STATE / 'release.txt').write_text(release + '\n')
