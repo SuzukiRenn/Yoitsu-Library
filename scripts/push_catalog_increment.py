@@ -37,9 +37,6 @@ if os.geteuid() != 0 or not re.fullmatch('[a-f0-9]{64}', expected_sha):
 root = Path('/opt/shared-booklist-identity')
 state = Path('/var/lib/shared-booklist-identity')
 config = Path('/etc/shared-booklist-identity')
-project = 'shared-booklist-identity'
-domain = 'account.sharedbooklist.xyz'
-port = 8444
 
 for p in (root, state, config, *root.parents):
     if p.is_symlink():
@@ -72,7 +69,7 @@ if not checkout.is_dir() or not definition.is_file() or not database.is_file():
     raise RuntimeError('Missing active release checkout, compose file, or database')
 
 sys.path.insert(0, str(checkout))
-from scripts.catalog_preservation import capture, verify
+from deploy.identity_config import PROJECT as project, DOMAIN as domain, PORT as port
 
 
 def run(*args, capture_out=False, timeout=600):
@@ -136,10 +133,8 @@ with open('/opt/shared-booklist/deploy.lock', 'a') as shared_lock, open(root / '
         print('PHASE stop_backup_and_append_works', flush=True)
         run(*command, 'stop', 'app', 'scheduler', 'backup', 'proxy')
         stopped = True
-        run(*command, 'run', '-T', '--rm', '--no-deps', 'backup', 'python', 'scripts/sqlite_backup.py',
-            '--source', '/var/lib/shared-booklist-identity/booklist.sqlite3',
-            '--output-dir', '/backups', '--verify-restore')
-        preserved = capture(database)
+        # import_catalog_increment.py --apply already performs a verified pre-import SQLite backup
+        # (with restore drill) plus atomic full-table preexisting-row SHA-256 verification.
         apply_out = run(
             *command, 'run', '-T', '--rm', '--no-deps',
             '-v', str(manifest_path.resolve()) + ':/tmp/catalog-increment.json:ro',
@@ -156,8 +151,6 @@ with open('/opt/shared-booklist/deploy.lock', 'a') as shared_lock, open(root / '
         ))
         if not inc_receipt.get('success') or not inc_receipt.get('preexisting_rows_unchanged'):
             raise RuntimeError('Catalog increment did not preserve existing rows')
-        verify(database, preserved)
-        print('PREEXISTING_IDENTITY_DATA_VERIFIED', flush=True)
         run(*command, 'up', '-d', '--no-build', '--wait', '--wait-timeout', '120')
         stopped = False
         run(*command, 'exec', '-T', 'app', 'python', 'scripts/predeploy_health.py')
