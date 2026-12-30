@@ -81,7 +81,7 @@ def import_increment(manifest, sha256, output_dir, *, apply=False):
             for alias in r['aliases']:
                 WorkAlias.objects.create(work=w,**alias)
             for name in r['tags']:
-                found = [t for t in Tag.objects.filter(is_active=True, merged_into__isnull=True) if norm(t.name).casefold() == norm(name).casefold()]
+                found = [t for t in Tag.objects.all() if norm(t.name) == norm(name)]
                 if not found:
                     tag = Tag.objects.create(name=name, normalized_name=norm(name))
                     new_tags.append(tag.pk)
